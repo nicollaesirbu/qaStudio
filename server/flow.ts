@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const exec = promisify(execFile);
@@ -7,7 +9,7 @@ export async function flowRead(userId: string, key: string) {
   if (!/^[A-Z][A-Z0-9]*-\d+$/.test(key))
     throw Error("Use a Flow issue key such as FL-123");
   const cli =
-    process.env.FLOW_EXECUTABLE || "/Users/nicolaesirbu/.local/bin/flow";
+    process.env.FLOW_EXECUTABLE || join(homedir(), ".local", "bin", "flow");
   const run = async (args: string[]) =>
     JSON.parse(
       (

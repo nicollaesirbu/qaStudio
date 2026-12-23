@@ -2,6 +2,15 @@
 
 An English-language local QA workspace using the approved pale green design. Version 0.3 adds reviewed browser test execution to the owner-only Codex CLI integration. The full four-agent MVP remains in development.
 
+## Documentation
+
+- [Product plan and agreed policies](docs/PRODUCT_PLAN.md)
+- [Current and target architecture, diagrams and data flow](docs/ARCHITECTURE.md)
+- [Delivery roadmap and acceptance gates](docs/ROADMAP.md)
+- [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
+
+The implementation is an owner-only local pilot, not the completed team MVP. See the roadmap for integration boundaries and remaining work.
+
 ## Run on this Mac
 
 Open http://127.0.0.1:4310 and use the key in `.local/access-key.txt`. The key stays outside Git and logs.
@@ -50,7 +59,7 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 | RAG at scale          | Small catalog implementation             | Incremental sync and the retrieval benchmark at thousands of cases  |
 | Operations            | Local launcher                           | Resource leases, recovery, backups, retention and launchd           |
 
-A blocked request is a connection status. It is never presented as an AI answer or a test verdict. This build can execute reviewed browser cases; it does not merge code or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
+A blocked chat request is a connection status, not an AI answer. Browser execution records separate workflow states and evidence-backed test verdicts, including Blocked. This build can execute reviewed browser cases; it does not merge code or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
 
 ## Verification
 
@@ -89,7 +98,7 @@ Supported operations: navigate within the target origin, click, fill non-passwor
 
 Each execution retains an immutable case snapshot and functional hash, source revision as imported, environment, build, reviewed plan and per-step timestamps/results. Attempt results determine automation eligibility for the matching functional version. Executed steps retain masked viewport screenshots, a bounded DOM inventory, performed actions and assertion outcomes. Files stay in `.local/evidence/<execution-id>` and are served only through authenticated, owner-scoped routes. Reports include locators for Passed cases. Inputs/textareas are masked in screenshots; DOM inventories omit input values. Page text can still contain sensitive information, so use isolated test data and review evidence before sharing. There is no video or Playwright trace capture in this version.
 
-Execution is serialized on the local worker, with cancellation and a ten-minute total deadline. A stopped worker leaves an interrupted/Blocked execution; it never replays actions. An approved plan is rejected if the case's functional content changes before execution. Browser sessions and evidence are excluded from Git. No reports are published to Flow or Jira.
+Execution is serialized on the local worker, with cancellation and a ten-minute total deadline. A stopped worker leaves an interrupted execution with a Blocked verdict unless an observed failure must be retained; it never replays actions. An approved plan is rejected if the case's functional content changes before execution. Browser sessions and evidence are excluded from Git. No reports are published to Flow or Jira.
 
 Requires installed Google Chrome (default) or a Playwright browser channel set through EXECUTOR_BROWSER_CHANNEL. Mobile/AltTester, popup workflows during execution, frames, file upload/download, multi-account orchestration, automatic test-data provisioning/cleanup and adaptive multi-page exploration remain pending. For unsupported or ambiguous steps, the plan must retain a Blocked reason. Preparing a plan opens only the target page; it does not execute case actions. Authenticated login behavior depends on the target site's automation restrictions.
 

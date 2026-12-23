@@ -56,8 +56,8 @@ await writeFile(
   `DATABASE_URL=postgresql://qa_studio:${password}@127.0.0.1:55432/qa_studio
 APP_ORIGIN=http://127.0.0.1:4310
 LOCAL_ACCESS_TOKEN=${token}
-OWNER_EMAIL=nicolae.sirbu@avantajprim.com
-FLOW_OWNER_UID=VwOVcegPhWO5BE1XhJbBVS71zmc2
+OWNER_EMAIL=${process.env.OWNER_EMAIL || "owner@example.test"}
+FLOW_OWNER_UID=${process.env.FLOW_OWNER_UID || ""}
 GOOGLE_CLIENT_ID=
 `,
   { mode: 0o600 },

@@ -1,0 +1,97 @@
+# Local development and operations
+
+## Supported bootstrap
+
+The current launcher targets an Apple Silicon Mac with Homebrew PostgreSQL 17 at `/opt/homebrew/opt/postgresql@17/bin`. It is not a portable container deployment yet. Use a current Node.js version compatible with Vite 7 (Node 22.12+ or a supported newer LTS), npm, Google Chrome, PostgreSQL 17 and pgvector installed for that PostgreSQL version.
+
+The Flow CLI and Codex CLI are optional for starting the UI, but their verified personal connections are required for their respective operations. The Codex adapter was verified with the locally installed CLI; its feature flags and JSON output are version-sensitive. Set `CODEX_EXECUTABLE` when using a different installation and rerun adapter tests before upgrading.
+
+For a new clone:
+
+```sh
+git clone https://github.com/nicollaesirbu/qaStudio.git
+cd qaStudio
+npm ci
+npm run setup
+```
+
+Before migration, edit the generated `.env` locally:
+
+| Setting                    | Purpose                                                               |
+| -------------------------- | --------------------------------------------------------------------- |
+| `OWNER_EMAIL`              | Local owner identity; replace the bootstrap placeholder               |
+| `OWNER_NAME`               | Optional display name used when creating the owner                    |
+| `APP_ORIGIN`               | Exact browser origin; built local app uses `http://127.0.0.1:4310`    |
+| `DATABASE_URL`             | Dedicated local database; generated credentials must remain private   |
+| `LOCAL_ACCESS_TOKEN`       | Generated owner access key; never commit it                           |
+| `FLOW_OWNER_UID`           | UID read from the authenticated personal Flow CLI identity            |
+| `FLOW_EXECUTABLE`          | Optional CLI path; defaults to `~/.local/bin/flow`                    |
+| `CODEX_LOCAL_ENABLED`      | Set to `true` only to enable the local owner's existing ChatGPT login |
+| `CODEX_EXECUTABLE`         | Optional path to the supported Codex executable                       |
+| `EXECUTOR_BROWSER_CHANNEL` | Defaults to installed Google Chrome (`chrome`)                        |
+| `GOOGLE_CLIENT_ID`         | Dedicated Web OAuth client; keep unset until configured               |
+
+`setup` creates private configuration and starts the dedicated database. It preserves an existing `.env` and exits without reinitializing it. Do not copy `.env.example` over `.env` before invoking `setup`: that would trigger its existing-configuration shortcut. The example file documents settings for manual configuration; it is not a complete provisioned database.
+
+```sh
+npm run db:migrate
+npm run build
+npm run local
+```
+
+Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. The launcher starts the database, API and worker when necessary. Migration is idempotent but is not a numbered production migration framework. The current seed creates the configured owner plus the pilot projects `FL` and `JM3`; changing `.env` later does not rewrite an existing owner row.
+
+## Daily use
+
+- **Test Analysis:** import a source from Flow, attach it or paste its supported link, then send a message through Auto/Codex.
+- **Sources & cases:** create local drafts with action, data and expected result for every step. These drafts are not published to Flow Test Management.
+- **Test Executor:** choose a saved case, explicit target, environment and tested build. Prepare with Codex, review every assertion and dependency, approve, then execute. Inspect per-step results and download the report.
+- **Authenticated browser cases:** open the sign-in browser, log in manually on the host Mac, return to the target site, and save the session. Do not put passwords in test data or plan JSON. Clear the saved session when it is no longer needed.
+- **Automation/Regression:** advisory conversations and eligibility/access gates exist; their repository/device execution adapters remain pending.
+
+Current browser plans are based on the initial page DOM. They are not an unrestricted browser agent. Unsupported or ambiguous steps should be Blocked rather than filled with guessed locators or invented business expectations. Use isolated test data: business actions can write to the target application and automatic data cleanup is not implemented.
+
+## Processes and local state
+
+| Location/service                      | Contents                                         |
+| ------------------------------------- | ------------------------------------------------ |
+| `127.0.0.1:4310`                      | Built UI and API                                 |
+| `127.0.0.1:55432`                     | Dedicated PostgreSQL instance                    |
+| `.local/api.pid`, `.local/worker.pid` | Launcher process IDs                             |
+| `.local/api.log`, `.local/worker.log` | Local service logs                               |
+| `.local/postgres`                     | Database files                                   |
+| `.local/models`                       | Downloaded embedding model                       |
+| `.local/browser-auth`                 | Sensitive target-site session state              |
+| `.local/evidence/<id>`                | Execution screenshots and DOM/assertion evidence |
+
+Before stopping a service, check that its PID still belongs to this checkout's expected Node process. Send SIGTERM to that process; the worker cancels active work during orderly shutdown. Do not delete `.local` to restart: it contains the database and evidence. Run `npm run local` to restart services. Automatic restart after reboot and backup/restore automation are not implemented.
+
+For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
+
+## Validation
+
+```sh
+npm test
+npm run build
+npm audit --omit=dev
+```
+
+Tests include real browser checks and database-backed API tests. Configure a dedicated test database using the same schema and ensure its pgvector extension and `.local` working directory are available. Do not point concurrent test workers at a database processing real user jobs: queue/recovery tests operate through the real worker code. Test records use unique identities and are removed after the suite.
+
+The recorded 0.3 verification had 26 passing automated tests plus a complete UI check with real Codex planning, three Passed steps, authorized evidence downloads and persisted results after reload. That UI check used a synthetic local form, not a live product regression. External identity-provider login and mobile/Unity execution remain unverified.
+
+## Troubleshooting
+
+| Symptom                     | Check                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Source import blocked       | Official Flow CLI is signed in as the UID configured for the local owner                                                                  |
+| Codex not available         | Owner account, `CODEX_LOCAL_ENABLED`, CLI path and ChatGPT CLI login                                                                      |
+| Invalid generated plan      | The worker intentionally rejects missing steps, changed expectations, unsupported operations and malformed JSON; no case actions have run |
+| Browser preparation blocked | Chrome installation, target availability, saved session validity and supported page flow                                                  |
+| Case changed after review   | Prepare a new execution from the current functional version                                                                               |
+| Interrupted execution       | Inspect the saved partial results before manually starting a new attempt; there is no automatic replay                                    |
+| Google sign-in unavailable  | A dedicated client and invitations are not configured; local owner access is separate                                                     |
+
+## Public repository boundary
+
+Commit source, lockfiles, tests and documentation. Keep generated configuration, database files, model caches, authentication state, raw conversations, imported requirements and execution evidence local unless separately reviewed and explicitly approved for publication. A code push does not imply publishing reports to Flow. No license has been selected in this repository.

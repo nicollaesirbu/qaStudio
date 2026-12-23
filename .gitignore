@@ -3,3 +3,12 @@ dist/
 .env
 .local/
 *.log
+
+# Local evidence and machine configuration must not be published by accident.
+.env.*
+!.env.example
+.DS_Store
+/codex-chat.png
+/connections.png
+/mobile.png
+/workspace.png

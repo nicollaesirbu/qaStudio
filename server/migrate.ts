@@ -6,8 +6,8 @@ await db.query(
 const email = process.env.OWNER_EMAIL;
 if (!email) throw Error("OWNER_EMAIL is required");
 await query(
-  "INSERT INTO users(id,email,name) VALUES('owner',$1,'Nicolae') ON CONFLICT DO NOTHING",
-  [email],
+  "INSERT INTO users(id,email,name) VALUES('owner',$1,$2) ON CONFLICT DO NOTHING",
+  [email, process.env.OWNER_NAME || "Local owner"],
 );
 for (const project of ["FL", "JM3"])
   await query(
