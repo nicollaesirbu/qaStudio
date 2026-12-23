@@ -1,0 +1,738 @@
+import React, { useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import "./style.css";
+type Agent = "analysis" | "executor" | "automation" | "regression";
+const names: Record<Agent, string> = {
+  analysis: "Test Analysis",
+  executor: "Test Executor",
+  automation: "Test Automation",
+  regression: "Regression Runner",
+};
+async function api(path: string, body?: unknown, method = "POST") {
+  const r = await fetch("/api" + path, {
+    method: body === undefined ? "GET" : method,
+    credentials: "same-origin",
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "Request failed");
+  return data;
+}
+function App() {
+  const [me, setMe] = useState<any>(null),
+    [config, setConfig] = useState<any>(),
+    [project, setProject] = useState("FL"),
+    [agent, setAgent] = useState<Agent>("analysis"),
+    [tab, setTab] = useState("workspace");
+  const [messages, setMessages] = useState<any[]>([]),
+    [runs, setRuns] = useState<any[]>([]),
+    [sources, setSources] = useState<any[]>([]),
+    [cases, setCases] = useState<any[]>([]),
+    [integrations, setIntegrations] = useState<any[]>([]);
+  const [draft, setDraft] = useState(""),
+    [token, setToken] = useState(""),
+    [key, setKey] = useState(""),
+    [search, setSearch] = useState(""),
+    [results, setResults] = useState<any[] | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [selected, setSelected] = useState<any>(),
+    [env, setEnv] = useState("Dev"),
+    [retries, setRetries] = useState(2),
+    [platform, setPlatform] = useState("web");
+  const [newCase, setNewCase] = useState(false),
+    [caseTitle, setCaseTitle] = useState(""),
+    [sourceId, setSourceId] = useState(""),
+    [steps, setSteps] = useState([{ action: "", data: "", expected: "" }]);
+  const view = useRef("");
+  view.current = project + "/" + agent;
+  const lead =
+    me?.projects.find((p: any) => p.project === project)?.role === "lead";
+  async function reload() {
+    const m = await api("/me");
+    setMe(m);
+    return m;
+  }
+  async function refresh() {
+    const scope = project + "/" + agent;
+    const [ms, rs, ss, cs] = await Promise.all([
+      api("/projects/" + project + "/messages?agent=" + agent),
+      api("/projects/" + project + "/runs"),
+      api("/projects/" + project + "/sources"),
+      api("/projects/" + project + "/cases"),
+    ]);
+    if (view.current !== scope) return;
+    setMessages(ms);
+    setRuns(rs);
+    setSources(ss);
+    setCases(cs);
+  }
+  async function action(fn: () => Promise<unknown>) {
+    setError("");
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    api("/config")
+      .then(setConfig)
+      .catch((e) => setError(e.message));
+    reload().catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    const load = () =>
+      refresh().catch((e) => {
+        if (live) setError(e.message);
+      });
+    load();
+    const timer = setInterval(load, 3500);
+    api("/integrations").then((v) => setIntegrations(v.items));
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [!!me, project, agent]);
+  useEffect(() => {
+    if (!config?.googleClientId || me) return;
+    let canceled = false;
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      if (canceled) return;
+      (window as any).google.accounts.id.initialize({
+        client_id: config.googleClientId,
+        callback: (r: any) =>
+          action(async () => {
+            await api("/auth/google", { credential: r.credential });
+            await reload();
+          }),
+      });
+      (window as any).google.accounts.id.renderButton(
+        document.getElementById("google-login"),
+        { theme: "outline", size: "large" },
+      );
+    };
+    document.head.appendChild(script);
+    return () => {
+      canceled = true;
+      script.remove();
+    };
+  }, [config, !!me]);
+  if (!me)
+    return (
+      <main className="login">
+        <div className="login-art">
+          <span className="logo">Q</span>
+          <h1>Your QA workspace.</h1>
+          <p>From requirements to verified results.</p>
+          <div className="journey">
+            {Object.values(names).map((n, i) => (
+              <div key={n}>
+                <b>0{i + 1}</b>
+                {n}
+              </div>
+            ))}
+          </div>
+        </div>
+        <section className="login-form">
+          <small>QA STUDIO / LOCAL PILOT</small>
+          <h2>Welcome back</h2>
+          <p>
+            Use the local access key on this Mac while Google sign-in is being
+            configured.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              action(async () => {
+                await api("/auth/local", { token });
+                setToken("");
+                await reload();
+              });
+            }}
+          >
+            <label>
+              Local access key
+              <input
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                required
+              />
+            </label>
+            <button disabled={busy || !token}>Open workspace</button>
+          </form>
+          <div id="google-login" />
+          {!config?.googleClientId && (
+            <div className="notice">
+              Google sign-in requires a dedicated OAuth Web Client ID. Team
+              access is not active yet.
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+        </section>
+      </main>
+    );
+  async function submit() {
+    if (!draft.trim() || busy) return;
+    await action(async () => {
+      await api("/projects/" + project + "/runs", {
+        agent,
+        message: draft,
+        provider: "auto",
+        environment: env,
+        platforms: platform === "both" ? ["android", "ios"] : [platform],
+        retries,
+        requestKey: crypto.randomUUID(),
+      });
+      setDraft("");
+      await refresh();
+    });
+  }
+  const current = runs.filter((r) => r.agent === agent);
+  return (
+    <div className="shell">
+      <aside>
+        <a className="brand" href="/">
+          <span className="logo">Q</span>QA Studio
+        </a>
+        <label className="project-label">
+          PROJECT
+          <select
+            value={project}
+            onChange={(e) => {
+              setProject(e.target.value);
+              setPlatform(e.target.value === "FL" ? "web" : "both");
+              setMessages([]);
+              setRuns([]);
+              setSources([]);
+              setCases([]);
+              setResults(null);
+              setSelected(null);
+              setNewCase(false);
+              setAgent("analysis");
+            }}
+          >
+            {me.projects.map((p: any) => (
+              <option key={p.project} value={p.project}>
+                {p.project === "FL" ? "Intra-Hub / Web" : "JM3 / Unity"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>AGENTS</small>
+        <nav>
+          {(Object.keys(names) as Agent[])
+            .filter((a) => a !== "regression" || lead)
+            .map((a, i) => (
+              <button
+                className={agent === a && tab === "workspace" ? "active" : ""}
+                key={a}
+                onClick={() => {
+                  setMessages([]);
+                  setAgent(a);
+                  setTab("workspace");
+                  setSelected(null);
+                }}
+              >
+                <span>{["◇", "▷", "⌘", "▤"][i]}</span>
+                {names[a]}
+              </button>
+            ))}
+        </nav>
+        <small>WORKSPACE</small>
+        <nav>
+          <button
+            className={tab === "sources" ? "active" : ""}
+            onClick={() => setTab("sources")}
+          >
+            ▱ Sources & cases
+          </button>
+          <button
+            className={tab === "integrations" ? "active" : ""}
+            onClick={() => setTab("integrations")}
+          >
+            ⚙ Connections
+          </button>
+        </nav>
+        <div className="recent">
+          <small>RECENT REQUESTS</small>
+          {runs.slice(0, 4).map((r) => (
+            <button
+              key={r.id}
+              onClick={() => {
+                setAgent(r.agent);
+                setTab("workspace");
+                setSelected(r);
+              }}
+            >
+              {r.request.message.slice(0, 35)}
+              <span>{r.state}</span>
+            </button>
+          ))}
+          {!runs.length && <p>Your requests will appear here.</p>}
+        </div>
+        <footer>
+          <b>{me.user.name}</b>
+          <span>{lead ? "QA Lead" : "Tester"}</span>
+          <button
+            onClick={() =>
+              action(async () => {
+                await api("/logout", {});
+                setMe(null);
+                setMessages([]);
+              })
+            }
+          >
+            Sign out
+          </button>
+        </footer>
+      </aside>
+      <main className="workspace">
+        <header>
+          <div>
+            <small>
+              {project === "FL" ? "INTRA-HUB / PLAYWRIGHT" : "JM3 / ALTTESTER"}
+            </small>
+            <h1>
+              {tab === "sources"
+                ? "Sources & test cases"
+                : tab === "integrations"
+                  ? "Connections"
+                  : names[agent]}
+            </h1>
+          </div>
+          <span className="badge">Local pilot</span>
+        </header>
+        <div className="notice">
+          Application services are running. AI, team sign-in and test execution
+          require connection setup. Requests never generate simulated passes.
+        </div>
+        {error && (
+          <div className="error" role="alert">
+            {error}
+            <button onClick={() => setError("")}>Dismiss</button>
+          </div>
+        )}
+        {tab === "integrations" ? (
+          <section className="panel">
+            <h2>Integration readiness</h2>
+            {integrations.map((i) => (
+              <article className="connection" key={i.name}>
+                <div>
+                  <h3>{i.name}</h3>
+                  <p>{i.detail}</p>
+                </div>
+                <span
+                  className={
+                    "badge " + (i.status === "Connected" ? "good" : "warn")
+                  }
+                >
+                  {i.status}
+                </span>
+              </article>
+            ))}
+          </section>
+        ) : tab === "sources" ? (
+          <>
+            <section className="panel">
+              <h2>Bring requirements from Flow</h2>
+              <p>
+                Reads use your verified personal identity. Existing Flow
+                descriptions remain unchanged.
+              </p>
+              <form
+                className="inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  action(async () => {
+                    await api("/projects/" + project + "/sources", { key });
+                    setKey("");
+                    await refresh();
+                  });
+                }}
+              >
+                <label>
+                  Flow issue key
+                  <input
+                    placeholder={project + "-123"}
+                    value={key}
+                    onChange={(e) => setKey(e.target.value.toUpperCase())}
+                    required
+                  />
+                </label>
+                <button disabled={busy}>Import source</button>
+              </form>
+              {sources.map((s) => (
+                <article className="row" key={s.id}>
+                  <div>
+                    <b>
+                      {s.id} / {s.title}
+                    </b>
+                    <p>Revision {s.revision}</p>
+                  </div>
+                  <span className="badge">
+                    {s.indexed ? "Indexed" : "Ready to index"}
+                  </span>
+                </article>
+              ))}
+              <form
+                className="inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  action(async () =>
+                    setResults(
+                      await api("/projects/" + project + "/search", {
+                        text: search,
+                      }),
+                    ),
+                  );
+                }}
+              >
+                <label>
+                  Semantic search
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Find cases about daily rewards…"
+                    required
+                  />
+                </label>
+                <button disabled={busy || !sources.length}>Search</button>
+              </form>
+              <p className="muted">
+                The first search downloads the local embedding model. Current
+                Flow access is verified before results are returned.
+              </p>
+              {results && (
+                <div aria-live="polite">
+                  {results.length ? (
+                    results.map((r) => (
+                      <article className="row" key={r.id}>
+                        <b>
+                          {r.id} / {r.title}
+                        </b>
+                        <span>{Number(r.similarity).toFixed(3)}</span>
+                      </article>
+                    ))
+                  ) : (
+                    <p>No accessible matches.</p>
+                  )}
+                </div>
+              )}
+            </section>
+            <section className="panel">
+              <div className="row">
+                <h2>Local test-case drafts</h2>
+                <button
+                  disabled={!sources.length}
+                  onClick={() => {
+                    setNewCase(!newCase);
+                    setSourceId(sources[0]?.id || "");
+                  }}
+                >
+                  New draft
+                </button>
+              </div>
+              <p>
+                Drafts are stored locally. Publishing to Flow Test Management
+                requires its connector.
+              </p>
+              {newCase && (
+                <form
+                  className="case-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    action(async () => {
+                      await api("/projects/" + project + "/cases", {
+                        sourceId,
+                        title: caseTitle,
+                        steps,
+                      });
+                      setNewCase(false);
+                      setCaseTitle("");
+                      setSteps([{ action: "", data: "", expected: "" }]);
+                      await refresh();
+                    });
+                  }}
+                >
+                  <label>
+                    Source
+                    <select
+                      value={sourceId}
+                      onChange={(e) => setSourceId(e.target.value)}
+                    >
+                      {sources.map((s) => (
+                        <option key={s.id}>{s.id}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Case title
+                    <input
+                      value={caseTitle}
+                      onChange={(e) => setCaseTitle(e.target.value)}
+                      required
+                    />
+                  </label>
+                  {steps.map((s, i) => (
+                    <fieldset key={i}>
+                      <legend>Step {i + 1}</legend>
+                      {(["action", "data", "expected"] as const).map((k) => (
+                        <label key={k}>
+                          {k === "expected"
+                            ? "Expected result"
+                            : k === "data"
+                              ? "Test data"
+                              : "Action"}
+                          <textarea
+                            value={s[k]}
+                            required={k !== "data"}
+                            onChange={(e) =>
+                              setSteps(
+                                steps.map((old, j) =>
+                                  j === i
+                                    ? { ...old, [k]: e.target.value }
+                                    : old,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                    </fieldset>
+                  ))}
+                  <div className="inline">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() =>
+                        setSteps([
+                          ...steps,
+                          { action: "", data: "", expected: "" },
+                        ])
+                      }
+                    >
+                      Add step
+                    </button>
+                    <button disabled={busy}>Save draft</button>
+                  </div>
+                </form>
+              )}
+              {cases.map((c) => (
+                <details key={c.id}>
+                  <summary>
+                    {c.title}
+                    <span className="badge">
+                      {c.eligible
+                        ? "Eligible for automation"
+                        : "Needs verified execution"}
+                    </span>
+                  </summary>
+                  <p>
+                    {c.source_id} / Revision {c.revision}
+                  </p>
+                  <ol>
+                    {c.steps.map((s: any, i: number) => (
+                      <li key={i}>
+                        <b>{s.action}</b>
+                        <p>Data — {s.data || "None specified"}</p>
+                        <p>Expected — {s.expected}</p>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              ))}
+              {!cases.length && (
+                <div className="empty">
+                  Import a requirement to create a structured test-case draft.
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            {agent === "regression" && (
+              <section className="panel">
+                <h2>Regression configuration</h2>
+                <div className="controls">
+                  <label>
+                    Environment
+                    <select
+                      value={env}
+                      onChange={(e) => setEnv(e.target.value)}
+                    >
+                      {["Dev", "QA", "Staging"].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Platform
+                    <select
+                      value={platform}
+                      onChange={(e) => setPlatform(e.target.value)}
+                    >
+                      {(project === "FL"
+                        ? ["web"]
+                        : ["android", "ios", "both"]
+                      ).map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Retry limit
+                    <input
+                      type="number"
+                      min="0"
+                      max="5"
+                      value={retries}
+                      onChange={(e) => setRetries(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+                <div className="metrics">
+                  {["Executed", "Passed", "Failed", "Blocked"].map((x) => (
+                    <div key={x}>
+                      <span>{x}</span>
+                      <strong>—</strong>
+                    </div>
+                  ))}
+                </div>
+                <p>
+                  No verified regression results yet. Connect the runner to
+                  enable execution and failed-test actions.
+                </p>
+                <div className="inline">
+                  <button disabled>Start regression</button>
+                  <button disabled>Re-run failed tests</button>
+                  <button disabled>Analyze failed tests</button>
+                </div>
+              </section>
+            )}
+            <section className="panel conversation">
+              <div className="row">
+                <h2>Conversation</h2>
+                <span className="badge">{current.length} requests</span>
+              </div>
+              {messages.length ? (
+                messages.map((m) => (
+                  <article className={"message " + m.role} key={m.id}>
+                    <small>
+                      {m.role === "user" ? "YOU" : "CONNECTION STATUS"} /{" "}
+                      {new Date(m.created_at).toLocaleTimeString()}
+                    </small>
+                    <p>{m.body}</p>
+                  </article>
+                ))
+              ) : (
+                <div className="empty">
+                  <h3>
+                    {agent === "analysis"
+                      ? "Start with a requirement"
+                      : agent === "executor"
+                        ? "Every step needs evidence"
+                        : agent === "automation"
+                          ? "Preserve the business flow"
+                          : "Prepare a traceable regression"}
+                  </h3>
+                  <p>
+                    {agent === "analysis"
+                      ? "Import a Flow story, then describe what you want to analyze."
+                      : "Requests and connection blockers are saved with your project history."}
+                  </p>
+                </div>
+              )}
+              <form
+                className="composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submit();
+                }}
+              >
+                <label className="sr-only" htmlFor="message">
+                  Message
+                </label>
+                <textarea
+                  id="message"
+                  placeholder="Describe the task for this agent…"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={3}
+                  maxLength={8000}
+                />
+                <div className="row">
+                  <select aria-label="AI provider" disabled>
+                    <option>Auto / awaiting connection</option>
+                    <option>ChatGPT</option>
+                    <option>Codex CLI</option>
+                    <option>Claude</option>
+                  </select>
+                  <button disabled={busy || !draft.trim()}>
+                    Save request ↑
+                  </button>
+                </div>
+              </form>
+            </section>
+            {current.length > 0 && (
+              <section className="panel">
+                <h2>Request history</h2>
+                {current.map((r) => (
+                  <button
+                    className="run-row"
+                    key={r.id}
+                    onClick={() => setSelected(r)}
+                  >
+                    <div>
+                      <b>{r.request.message.slice(0, 85)}</b>
+                      <small>{r.id}</small>
+                    </div>
+                    <span className="badge warn">{r.state}</span>
+                  </button>
+                ))}
+              </section>
+            )}
+            {selected && (
+              <section className="panel" aria-live="polite">
+                <h2>Request {selected.id.slice(0, 8)}</h2>
+                <p>
+                  {runs.find((r) => r.id === selected.id)?.reason ||
+                    selected.reason ||
+                    "Waiting for the worker"}
+                </p>
+                <p>
+                  Environment {selected.request.environment} / Platforms{" "}
+                  {selected.request.platforms.join(", ")}
+                </p>
+              </section>
+            )}
+          </>
+        )}
+        <p className="bottom">
+          QA Studio 0.1 / Persistent local workspace / Flow is the reporting
+          destination
+        </p>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
