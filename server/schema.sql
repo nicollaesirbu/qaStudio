@@ -19,3 +19,18 @@ CREATE TABLE IF NOT EXISTS browser_executions(
  UNIQUE(user_id,request_key)
 );
 CREATE INDEX IF NOT EXISTS browser_execution_queue ON browser_executions(state,created_at);
+CREATE TABLE IF NOT EXISTS automation_jobs(
+ id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,
+ execution_id uuid REFERENCES browser_executions(id),case_id uuid REFERENCES cases(id),
+ category text NOT NULL,state text NOT NULL DEFAULT 'queued',request_key uuid NOT NULL,
+ snapshot jsonb NOT NULL,recommendation jsonb,manifest jsonb,files jsonb,branch text,base_commit text,
+ validation jsonb,commit_sha text,remote_url text,branch_url text,reason text,
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(user_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS automation_queue ON automation_jobs(state,created_at);
+CREATE TABLE IF NOT EXISTS automation_repositories(
+ user_id text REFERENCES users(id),project text NOT NULL,local_path text NOT NULL,base_branch text NOT NULL DEFAULT 'main',remote_url text,
+ PRIMARY KEY(user_id,project)
+);
+ALTER TABLE automation_jobs ADD COLUMN IF NOT EXISTS repository jsonb;

@@ -1,0 +1,15 @@
+import { test as base } from '@playwright/test';
+import { RecordedPage } from '../page_objects/recorded-page';
+export const test=base.extend<{recorded:RecordedPage}>({
+ recorded:async({page,context},use)=>{
+  const target=process.env.QA_TARGET_URL;
+  if(!target)throw Error('QA_TARGET_URL is required');
+  await context.route('**/*',async route=>{
+   if(route.request().isNavigationRequest()&&new URL(route.request().url()).origin!==new URL(target).origin)return route.abort();
+   return route.continue();
+  });
+  page.on('dialog',dialog=>void dialog.dismiss());
+  context.on('page',popup=>{if(popup!==page)void popup.close();});
+  const recorded=new RecordedPage(page,target);await recorded.open();await use(recorded);
+ }
+});

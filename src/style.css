@@ -580,3 +580,17 @@ li {
   border-top: 1px solid #cde0d4;
   padding-top: 16px;
 }
+.code-preview {
+  overflow: auto;
+  max-height: 400px;
+  padding: 16px;
+  background: #edf5f0;
+  font-size: 12px;
+  white-space: pre;
+}
+.automation details {
+  margin: 12px 0;
+}
+.automation .case-form {
+  margin: 18px 0;
+}

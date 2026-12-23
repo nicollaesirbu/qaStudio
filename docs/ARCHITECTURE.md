@@ -1,6 +1,6 @@
 # Architecture
 
-## Current implementation: local pilot 0.3
+## Current implementation: local pilot 0.4
 
 One Mac runs the web/API process, a separate worker process and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
 
@@ -16,6 +16,7 @@ flowchart LR
     API --> Embed[Local multilingual embedding model]
     Embed --> DB
     Worker --> PW[Playwright - isolated Chrome contexts]
+    Worker --> Git[Managed Git worktrees and generated Playwright tests]
     API --> Login[Interactive Chrome sign-in]
     Login --> Auth[Private local browser session files]
     Auth --> PW
@@ -137,3 +138,7 @@ flowchart TB
 The target control plane owns policy, identity, provenance and durable workflow state. Workers advertise capabilities, acquire leases for devices/build resources and return immutable observations. Artifacts remain private with lifecycle policies. Provider access must be supported for the selected deployment model; sharing the local owner's subscription is not the team architecture.
 
 Migration should preserve run IDs and source/version semantics while replacing filesystem artifacts with managed storage and moving orchestration behind authenticated worker connections. Device leases, independent platform starts, five-minute regression monitoring and approved Flow publication belong to this future layer.
+
+## Test Automation extension (0.4)
+
+`automation_repositories` stores per-user/project destination settings. `automation_jobs` snapshots the source execution, repository, recommendation, generated files, provenance, validation and Git references. `server/automation-contract.ts` verifies eligibility and evidence; `automation-generator.ts` and fixed templates preserve the approved plan; `automation-git.ts` manages isolated worktrees and branch operations; `automation-worker.ts` coordinates the lifecycle. `src/Automation.tsx` exposes review and explicit validation/commit/push controls. No Pull Request endpoint or automatic merge exists. See the [workflow and current adapter boundaries](TEST_AUTOMATION.md).

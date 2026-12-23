@@ -1,3 +1,4 @@
+import { automationRoutes } from "./automation-routes";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
@@ -100,7 +101,7 @@ export async function buildApp() {
   app.get("/api/config", async () => ({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
-    version: "0.3.0",
+    version: "0.4.0",
   }));
   app.post("/api/auth/local", async (req, reply) => {
     if (!["127.0.0.1", "::1"].includes(req.ip))
@@ -495,6 +496,7 @@ export async function buildApp() {
     return updated;
   });
   executionRoutes(app, membership);
+  automationRoutes(app, membership);
   if (existsSync(resolve("dist")))
     await app.register(serve, { root: resolve("dist") });
   return app;

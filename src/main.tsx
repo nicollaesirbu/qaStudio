@@ -1,3 +1,4 @@
+import { Automation } from "./Automation";
 import { Executor } from "./Executor";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -339,7 +340,7 @@ function App() {
         </header>
         <div className="notice">
           {codex.available
-            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Browser execution is available in Test Executor. Publication remains unavailable."
+            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Browser execution and branch-based automation are available in their agent panels. Flow report publication remains unavailable."
             : "Connect Codex CLI on this Mac to enable AI chat. Team sign-in and test execution require separate setup."}
         </div>
         {error && (
@@ -586,6 +587,9 @@ function App() {
           </>
         ) : (
           <>
+            {agent === "automation" && (
+              <Automation key={project} project={project} />
+            )}
             {agent === "executor" && (
               <Executor
                 key={project}
@@ -852,7 +856,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.3 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.4 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>

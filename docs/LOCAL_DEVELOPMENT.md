@@ -47,7 +47,8 @@ Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. T
 - **Sources & cases:** create local drafts with action, data and expected result for every step. These drafts are not published to Flow Test Management.
 - **Test Executor:** choose a saved case, explicit target, environment and tested build. Prepare with Codex, review every assertion and dependency, approve, then execute. Inspect per-step results and download the report.
 - **Authenticated browser cases:** open the sign-in browser, log in manually on the host Mac, return to the target site, and save the session. Do not put passwords in test data or plan JSON. Clear the saved session when it is no longer needed.
-- **Automation/Regression:** advisory conversations and eligibility/access gates exist; their repository/device execution adapters remain pending.
+- **Test Automation:** configure a managed repository, generate from Passed evidence, validate and commit on a separate branch; optional push never creates a PR.
+- **Regression:** advisory conversations and access gates exist; device execution remains pending.
 
 Current browser plans are based on the initial page DOM. They are not an unrestricted browser agent. Unsupported or ambiguous steps should be Blocked rather than filled with guessed locators or invented business expectations. Use isolated test data: business actions can write to the target application and automatic data cleanup is not implemented.
 

@@ -1,0 +1,38 @@
+import { expect, type Page } from '@playwright/test';
+export class RecordedPage {
+  constructor(private readonly page:Page, private readonly target:string){}
+  private url(path:string){const u=new URL(path,this.target);if(u.origin!==new URL(this.target).origin)throw Error('Cross-origin navigation is not supported');return u.href;}
+  private locator(l:any){
+    if(l.by==='role')return this.page.getByRole(l.value,{name:l.name,exact:true});
+    if(l.by==='label')return this.page.getByLabel(l.value,{exact:true});
+    if(l.by==='text')return this.page.getByText(l.value,{exact:true});
+    if(l.by==='testId')return this.page.getByTestId(l.value);
+    return this.page.locator(l.value);
+  }
+  async open(){await this.page.goto(this.target,{waitUntil:'domcontentloaded'});}
+  async action(a:any){
+    if(a.type==='goto'){await this.page.goto(this.url(a.path),{waitUntil:'domcontentloaded'});return;}
+    const l=this.locator(a.locator);await expect(l).toHaveCount(1);
+    if(a.type==='click')await l.click();
+    else if(a.type==='fill'){if(await l.getAttribute('type')==='password')throw Error('Use a private authentication fixture');await l.fill(a.value);}
+    else if(a.type==='select')await l.selectOption(a.value);
+    else if(a.type==='check')await l.setChecked(a.checked);
+    else throw Error('Unsupported action');
+  }
+  async assertion(a:any){
+    if(a.type==='url'){await expect(this.page).toHaveURL(this.url(a.path),{timeout:7000});return;}
+    const e=expect(this.locator(a.locator));
+    switch(a.type){
+      case 'visible':await e.toBeVisible();break;
+      case 'hidden':await e.toBeHidden();break;
+      case 'enabled':await e.toBeEnabled();break;
+      case 'disabled':await e.toBeDisabled();break;
+      case 'checked':await e.toBeChecked();break;
+      case 'unchecked':await e.not.toBeChecked();break;
+      case 'text':await e.toHaveText(a.value,{useInnerText:true});break;
+      case 'value':await e.toHaveValue(a.value);break;
+      case 'count':await e.toHaveCount(a.value);break;
+      default:throw Error('Unsupported assertion');
+    }
+  }
+}

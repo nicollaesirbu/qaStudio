@@ -188,7 +188,7 @@ export const instructions: Record<string, string> = {
   executor:
     "Help the tester review steps and evidence. The Browser test execution panel can prepare and execute reviewed plans using Playwright. This chat cannot start execution; direct the tester to that panel. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
   automation:
-    "Review automation requirements and propose code from supplied Passed evidence. Preserve every business assertion. You cannot change files, create a PR or merge code in this chat integration.",
+    "Review automation requirements and supplied Passed evidence. The Test Automation panel generates tests from verified executor plans, validates them and commits on a separate branch. Direct the tester there to start jobs. Preserve every business assertion. Never claim this chat has modified files. Pull Requests and automatic merging are disabled.",
   regression:
     "Help the QA lead interpret supplied regression results and plan runs. You cannot start builds, access devices or publish reports in this chat integration.",
 };

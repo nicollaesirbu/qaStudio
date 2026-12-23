@@ -34,7 +34,7 @@ External product regression, real-site sign-in providers, mobile devices and tea
 - Consume only verified Passed evidence for the current functional case version.
 - Produce functional-category tests with separate data, shared page objects and isolated fixtures.
 - Preserve case identity, source revision, business assertions and execution evidence through code generation and maintenance.
-- Use a separate branch and PR. Technical repairs may follow project policy; business changes and removals require the configured approver. Merge remains manual.
+- Use a separate branch with optional push and no Pull Request. Technical repairs may follow project policy; business changes and removals require the configured approver. Integration remains manual.
 - Gate: generated tests pass repository checks and independent execution without weakened assertions, shared mutable fixtures or unverified cleanup.
 
 ### 4. Mobile/Unity and Regression Runner
@@ -77,3 +77,7 @@ The full agreed MVP is complete when the four agents carry out their supported w
 | Evidence retention and backup objectives                            | Shared/hybrid deployment                           |
 
 Do not convert these missing contracts into invented application behavior. Continue work that does not depend on them and keep the affected capability visibly unavailable or Blocked.
+
+## Increment 0.4
+
+Implemented a managed Playwright repository adapter with configurable destination/base/remote, Passed-evidence validation, Codex recommendations, deterministic case generation, independent/repeated browser validation and separate-branch commits. Optional push verifies the remote commit. No Pull Requests are created. Native existing-framework adapters, shared server-data isolation/cleanup and generalized maintenance are still pending. See [Test Automation](TEST_AUTOMATION.md).

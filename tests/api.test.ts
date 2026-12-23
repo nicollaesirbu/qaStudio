@@ -31,6 +31,8 @@ after(async () => {
     [ids],
   );
   for (const table of [
+    "automation_jobs",
+    "automation_repositories",
     "browser_executions",
     "runs",
     "messages",
@@ -405,4 +407,38 @@ test("an interrupted browser worker preserves observed failures and never retrie
   ]);
   assert.equal(r.state, "interrupted");
   assert.equal(r.verdict, "Failed");
+});
+
+test("automation endpoints enforce owner access and never expose another job", async () => {
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/automations",
+        headers,
+        payload: {
+          executionId: randomUUID(),
+          category: "forms",
+          requestKey: randomUUID(),
+        },
+      })
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/automation-repository",
+        headers,
+        payload: { localPath: "/tmp/not-authorized" },
+      })
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (await app.inject({ url: "/api/automations/" + randomUUID(), headers }))
+      .statusCode,
+    404,
+  );
 });
