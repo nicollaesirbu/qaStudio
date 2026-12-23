@@ -62,3 +62,20 @@ CREATE TABLE IF NOT EXISTS mobile_jobs(
 );
 CREATE TABLE IF NOT EXISTS mobile_events(id bigserial PRIMARY KEY,job_id uuid REFERENCES mobile_jobs(id),kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS mobile_queue ON mobile_jobs(state,created_at);
+
+CREATE TABLE IF NOT EXISTS native_runs(
+ id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,request_key uuid NOT NULL,
+ preparation_job_id uuid REFERENCES mobile_jobs(id),preparation_id text NOT NULL,config jsonb NOT NULL,request jsonb NOT NULL,
+ platform text NOT NULL CHECK(platform IN ('Android','IOS')),build jsonb NOT NULL,candidate_sha text NOT NULL,
+ state text NOT NULL DEFAULT 'queued',reason text,summary jsonb NOT NULL DEFAULT '{}',verdict text,
+ bridge_pid integer,last_monitor_at timestamptz,next_monitor_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(user_id,request_key)
+);
+CREATE TABLE IF NOT EXISTS native_attempts(
+ id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES native_runs(id) ON DELETE CASCADE,ordinal integer NOT NULL,kind text NOT NULL,
+ state text NOT NULL DEFAULT 'queued',selection jsonb NOT NULL DEFAULT '{}',results jsonb NOT NULL DEFAULT '[]',
+ report jsonb NOT NULL DEFAULT '{}',evidence jsonb NOT NULL DEFAULT '{"files":[],"warnings":[]}',
+ started_at timestamptz,finished_at timestamptz,UNIQUE(run_id,ordinal)
+);
+CREATE TABLE IF NOT EXISTS native_events(id bigserial PRIMARY KEY,run_id uuid REFERENCES native_runs(id) ON DELETE CASCADE,kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS native_queue ON native_runs(state,created_at);

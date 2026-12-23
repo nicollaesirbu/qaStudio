@@ -1,3 +1,4 @@
+import { nativeRoutes } from "./native-routes";
 import { mobileRoutes } from "./mobile-routes";
 import { regressionRoutes } from "./regression-routes";
 import { automationRoutes } from "./automation-routes";
@@ -499,6 +500,7 @@ export async function buildApp() {
   });
   executionRoutes(app, membership);
   automationRoutes(app, membership);
+  nativeRoutes(app, (req, project) => membership(req, project, true));
   mobileRoutes(app, (req, project) => membership(req, project, true));
   regressionRoutes(app, (req, project) => membership(req, project, true));
   if (existsSync(resolve("dist")))

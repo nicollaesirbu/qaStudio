@@ -801,7 +801,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.6 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.7 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>

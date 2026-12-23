@@ -1,3 +1,4 @@
+import { NativeRuns } from "./NativeRuns";
 import { useEffect, useState } from "react";
 const defaults = {
   localPath: "",
@@ -105,6 +106,7 @@ export function MobileRegression({ project }: { project: string }) {
   const report = detail?.report || {};
   return (
     <section className="panel regression">
+      <NativeRuns key={project} project={project} preparations={jobs} />
       <h2>Mobile / Unity preparation</h2>
       <p>
         JM3 Android + signed iOS · Remote content · QA lead access · No Pull

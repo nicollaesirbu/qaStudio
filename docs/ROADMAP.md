@@ -97,3 +97,10 @@ Integrated the real JM3 `qaAutomation` preparation APIs without modifying game s
 Validation: 49 automated checks and successful TypeScript/Vite build. Real framework preflight passed 27 checks with verified workstation configuration. Live hardware inspection found a USB iPhone, no ready Android device and an AltTester server with no registered game; these results remained correctly distinguished in the dashboard. No new player build or native device test was run for this implementation verification. Synthetic process/build-state tests are not signed-build acceptance evidence.
 
 Next: execute the prepared mobile regression from QA Studio under the framework's device/platform leases, ingest native per-case evidence, and implement dependency-aware reruns that preserve FreshRun/ordered-fixture semantics. Do not reuse web file/line reruns for native sequential-progression fixtures. Approved Flow reporting and team deployment remain separate milestones. See [Mobile / Unity](MOBILE_UNITY.md).
+
+
+## Increment 0.7
+
+Delivered native prepared-regression launch from the UI on `main`, without a Pull Request. Includes explicit platform/device/reset review, pinned candidate/build identity, independent platform execution lanes, five-minute monitoring, native TRX and referenced evidence imports, per-test history, bounded automatic reruns and manually reviewed Failed-fixture reruns. Reruns include the full fixture's prerequisites and retain FreshRun semantics; the dashboard shows recovered tests separately.
+
+Validation: 67 automated tests, successful TypeScript/Vite build and zero-vulnerability dependency audit, plus synthetic browser interaction with the actual installed JM3 TRX parser. It does not claim a real device regression, a signed build or Cloudflare publication. Native AI failure analysis, approved Flow publication, multi-user execution connections, retention and hybrid workers remain separate milestones.

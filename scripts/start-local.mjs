@@ -28,6 +28,7 @@ for (const [name, file] of [
   ["worker", "server/worker.ts"],
   ["regression", "server/regression-service.ts"],
   ["mobile", "server/mobile-service.ts"],
+  ["native", "server/native-service.ts"],
 ]) {
   const path = root + "/.local/" + name + ".pid";
   if (existsSync(path)) {

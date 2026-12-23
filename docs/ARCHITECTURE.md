@@ -2,7 +2,7 @@
 
 ## Current implementation: local pilot 0.6
 
-One Mac runs the web/API process, a separate general worker, web regression and mobile preparation services and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
+One Mac runs the web/API process, a separate general worker, web regression, mobile preparation and native execution services and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
 
 ```mermaid
 flowchart LR
@@ -193,3 +193,30 @@ Five-minute observations are distinct from worker liveness and UI refresh. Monit
 `jm3-bridge.ts` imports the installed checkout's preparation APIs and retains their gates, leases and publication logic. It uses an observational checkpoint callback and per-platform progress, without replacing validation or build implementations. `mobile-devices.ts` reuses physical-device discovery and makes only scoped AltTester inventory/temporary scene queries. `mobile-runtime.ts` validates ignored runtime/WDA settings before exposing handoff commands. `RegressionWorkspace.tsx` switches between web execution and `MobileRegression.tsx` readiness views. No native test outcomes are fabricated from build readiness.
 
 The native preparation switches the explicitly configured dedicated checkout's current branch; it does not reuse the web worktree adapter. The external framework is trusted executable code, not an OS sandbox. Existing signed credentials remain machine-local. See [the complete integration contract and limits](MOBILE_UNITY.md).
+
+
+## Native execution and evidence (0.7)
+
+`NativeRuns.tsx` selects a ready platform from a persisted preparation, a physical device identifier and a bounded automatic rerun budget. A reviewed FreshRun reset is mandatory. Owner/lead routes atomically persist `native_runs` and the initial `native_attempts` row; they snapshot the candidate SHA, build token, preparation ID and configuration. A ready Android release can launch while iOS is still being prepared, and vice versa.
+
+```mermaid
+flowchart LR
+  UI[Native regression UI] --> API[Lead and owner authorization]
+  API --> DB[(Native runs / attempts / events)]
+  DB --> Worker[Native service: Android and iOS lanes]
+  Worker --> Bridge[Structured child process bridge]
+  Bridge --> Prepared[JM3 prepared runner validation and leases]
+  Prepared --> Device[FreshRun / selected physical device]
+  Device --> Report[Unique attempt directory: discovery + TRX + summary]
+  Report --> Import[Identity reconciliation / confined evidence copy]
+  Import --> DB
+  Import --> Evidence[Private local evidence]
+  DB --> UI
+  Evidence --> API
+```
+
+`native-bridge.ts` retains `runPreparedRegression` validation and leases, overriding only its invocation factory to bind a unique run name, selected device and server-derived fixture filter. The original factory still prepares pinned binaries, configuration and FreshRun options. No caller-supplied shell commands or result paths are accepted by HTTP routes. Native internal retries are disabled: application attempt rows own retries.
+
+The parser is the installed framework's strict NUnit TRX reader. Summary identity, discovery inventory, process/test exits and retry selection must reconcile. Results are stored before evidence copy so media/storage failure cannot erase observed Failed tests. Every attempt remains immutable after completion. Aggregate results retain history and distinguish recovered tests; an incomplete retry cannot turn an earlier failure into Passed. Infrastructure problems yield Blocked even if a partial TRX contains passing cases.
+
+Explicit TRX/Allure references and known runner logs are imported from the unique attempt directory into private UUID-named storage. Manifest-based owner/lead downloads never serve arbitrary paths or Allure HTML. Five-minute persisted observations, heartbeat checks and no-replay crash recovery are independent of UI refresh. See [Native execution](NATIVE_REGRESSION.md) for operational boundaries.

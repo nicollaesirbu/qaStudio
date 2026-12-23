@@ -1,3 +1,4 @@
+import { executePreparedNative } from "./native-bridge";
 import { inspectRuntimeSettings } from "./mobile-runtime";
 import { resolve } from "node:path";
 import { writeSync } from "node:fs";
@@ -14,7 +15,7 @@ async function main() {
   let input = "";
   for await (const part of process.stdin) {
     input += part;
-    if (input.length > 16000) throw Error("Bridge input too large.");
+    if (input.length > 4e6) throw Error("Bridge input too large.");
   }
   const request = JSON.parse(input),
     config = mobileConfig.parse(request.config);
@@ -39,6 +40,13 @@ async function main() {
     JM3_AUTOMATION_CONTENT_MODE: "Remote",
     JM3_AUTOMATION_ALTTESTER_PORT: String(config.altPort),
   });
+  if (request.action === "execute") {
+    send(
+      "result",
+      await executePreparedNative(root, layout, request, environment),
+    );
+    return;
+  }
   if (request.action === "devices") {
     send("result", await checkMobileDevices(config, root, environment));
     return;

@@ -594,3 +594,27 @@ li {
 .automation .case-form {
   margin: 18px 0;
 }
+
+.native-regression .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+.native-regression .check input {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+.native-regression .run-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.native-regression .run-list button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.native-regression article {
+  overflow-wrap: anywhere;
+}

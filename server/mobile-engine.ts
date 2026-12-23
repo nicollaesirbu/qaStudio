@@ -53,6 +53,7 @@ export async function runMobileBridge(
     action: string;
     branch: string;
     preparationId?: string;
+    execution?: unknown;
   },
   signal: AbortSignal,
   onEvent: (event: MobileBridgeEvent) => Promise<void>,
@@ -87,7 +88,11 @@ export async function runMobileBridge(
     signal.addEventListener("abort", stop, { once: true });
     const deadline = setTimeout(
       stop,
-      ["prepare", "resume"].includes(request.action) ? 8 * 3600000 : 5 * 60000,
+      request.action === "execute"
+        ? 12 * 3600000 + 60000
+        : ["prepare", "resume"].includes(request.action)
+          ? 8 * 3600000
+          : 5 * 60000,
     );
     child.once("spawn", () => {
       chain = chain
@@ -106,7 +111,7 @@ export async function runMobileBridge(
     const stream = child.stdio[3] as NodeJS.ReadableStream;
     stream.on("data", (b: Buffer) => {
       bytes += b.length;
-      if (bytes > 100e6 || pending.length > 2e6) {
+      if (bytes > 100e6 || pending.length > 32e6) {
         error = Error("Mobile report stream exceeded limit.");
         stop();
         return;

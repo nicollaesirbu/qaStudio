@@ -75,5 +75,16 @@ export async function inspectRuntimeSettings(
       detail: safeMessage(e),
     });
   }
-  return { ok: checks.every((c) => c.ok), checks };
+  const ok = checks.every((c) => c.ok);
+  return {
+    ok,
+    checks,
+    platforms: {
+      android: {
+        ok:
+          checks.find((c) => c.name === "local-runtime-settings")?.ok === true,
+      },
+      ios: { ok },
+    },
+  };
 }

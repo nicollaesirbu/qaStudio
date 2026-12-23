@@ -1,6 +1,6 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.6 integrates JM3 Mobile/Unity build preparation and device/AltTester checks alongside the managed web Regression Runner. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. Version 0.7 adds prepared Mobile/Unity regression launch, native results/evidence and Failed-fixture reruns alongside build preparation and the web Regression Runner. The full four-agent MVP remains in development.
 
 ## Documentation
 
@@ -10,6 +10,7 @@ An English-language local QA workspace using the approved pale green design. Ver
 - [Test Automation: configuration, validation and branches](docs/TEST_AUTOMATION.md)
 - [Regression Runner: branch preparation, monitoring and reruns](docs/REGRESSION_RUNNER.md)
 - [Mobile/Unity: JM3 builds, devices and AltTester](docs/MOBILE_UNITY.md)
+- [Native execution, evidence and Failed reruns](docs/NATIVE_REGRESSION.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
 The implementation is an owner-only local pilot, not the completed team MVP. See the roadmap for integration boundaries and remaining work.
@@ -18,11 +19,11 @@ The implementation is an owner-only local pilot, not the completed team MVP. See
 
 Open http://127.0.0.1:4310 and use the key in `.local/access-key.txt`. The key stays outside Git and logs.
 
-Run `npm ci`, `npm run db:migrate`, `npm run build`, then `npm run local` from this directory. The launcher starts the dedicated PostgreSQL cluster on loopback port 55432 and the API, general worker, web regression service and mobile preparation service as separate processes. Logs and PID files are in `.local/`. Services survive closing the browser but do not automatically restart after reboot.
+Run `npm ci`, `npm run db:migrate`, `npm run build`, then `npm run local` from this directory. The launcher starts the dedicated PostgreSQL cluster on loopback port 55432 and the API, general worker, web regression service mobile preparation service and native execution service as separate processes. Logs and PID files are in `.local/`. Services survive closing the browser but do not automatically restart after reboot.
 
 For a fresh installation, install PostgreSQL 17 and pgvector for that version, then run `npm run setup` before migration. On this Mac pgvector was compiled for PostgreSQL 17 because its Homebrew package targeted other versions. The dedicated database uses password authentication.
 
-For development, stop the current API, set APP_ORIGIN to http://127.0.0.1:5173, run `npm run dev` and start `npm run worker`, `npm run regression-worker` and `npm run mobile-worker` separately. Restore APP_ORIGIN to port 4310 for the built application.
+For development, stop the current API, set APP_ORIGIN to http://127.0.0.1:5173, run `npm run dev` and start `npm run worker`, `npm run regression-worker` `npm run mobile-worker` and `npm run native-worker` separately. Restore APP_ORIGIN to port 4310 for the built application.
 
 ## Implemented
 
@@ -56,7 +57,7 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 | Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
 | Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
-| Regression Runner     | Managed web runs plus JM3 build/device preparation         | Native suite launch/results/reruns and approved Flow reporting     |
+| Regression Runner     | Managed web and prepared native runs, evidence and reruns         | Native AI failure analysis and approved Flow reporting     |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
 | Team deployment       | Not enabled                                                | Google client, invitations, personal connections and HTTPS         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
@@ -115,7 +116,7 @@ Configure a local repository and optional GitHub remote in Test Automation, sele
 
 As QA lead, configure a compatible local managed Playwright repository, base branch (default `qaAutomation`) and merge branch (default `pre-release`). Select target URL, environment, build identifier, worker count and rerun limit, review repeated execution and test-data requirements, then start. The service creates `regression/<run-id>`, records exact input/output commits, executes tests, monitors every five minutes and reruns only Failed cases. The dashboard preserves every attempt, distinguishes Passed after rerun, and offers manual rerun, Codex analysis, cancellation and JSON reports. No Pull Requests or remote pushes are created by the runner.
 
-The current adapter supports web tests in the QA Studio managed format. JM3 build preparation and device/AltTester checks are available in the separate Mobile / Unity panel; native suite execution and result ingestion remain pending. The build field records the selected environment's build identifier; it does not create or independently verify that deployment. See [setup, lifecycle and limitations](docs/REGRESSION_RUNNER.md).
+The current adapter supports web tests in the QA Studio managed format. JM3 build preparation and device/AltTester checks are available in the separate Mobile / Unity panel; native suite execution, result ingestion and dependency-aware Failed-fixture reruns are available with an explicitly reviewed device/reset selection. The build field records the selected environment's build identifier; it does not create or independently verify that deployment. See [setup, lifecycle and limitations](docs/REGRESSION_RUNNER.md).
 
 ## Mobile / Unity (0.6)
 

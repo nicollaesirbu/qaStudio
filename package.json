@@ -1,6 +1,6 @@
 {
   "name": "qa-studio",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,8 @@
     "test": "tsx --test tests/*.test.ts",
     "db:migrate": "tsx server/migrate.ts",
     "setup": "node scripts/setup.mjs",
-    "local": "node scripts/start-local.mjs"
+    "local": "node scripts/start-local.mjs",
+    "native-worker": "tsx server/native-service.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
