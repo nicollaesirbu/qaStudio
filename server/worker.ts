@@ -1,60 +1,235 @@
-import { db } from "./db";
+import { db, query } from "./db";
+import { flowRead } from "./flow";
 import { blockers, mayRun } from "./domain";
+import { codexStatus, promptFor, runCodex, linkedFlowSources } from "./codex";
+let shutdownController: AbortController | undefined;
 export async function tick() {
   const c = await db.connect();
+  let r: any;
   try {
     await c.query("BEGIN");
-    const {
-      rows: [r],
-    } = await c.query(
-      "SELECT * FROM runs WHERE state='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
-    );
+    // A database-wide lock serializes claims across worker processes.
+    await c.query("SELECT pg_advisory_xact_lock(431001)");
+    if (
+      (await c.query("SELECT 1 FROM runs WHERE state='running' LIMIT 1"))
+        .rowCount
+    ) {
+      await c.query("COMMIT");
+      return false;
+    }
+    r = (
+      await c.query(
+        "SELECT * FROM runs WHERE state='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
+      )
+    ).rows[0];
     if (!r) {
       await c.query("COMMIT");
       return false;
     }
-    const {
-      rows: [m],
-    } = await c.query(
-      "SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.active AND m.user_id=$1 AND m.project=$2",
-      [r.user_id, r.project],
-    );
-    const reason =
-      !m || !mayRun(m.role, r.agent)
-        ? "Access was revoked before execution."
-        : blockers[r.agent];
     await c.query(
-      "UPDATE runs SET state='blocked',reason=$2,updated_at=now() WHERE id=$1",
-      [r.id, reason],
+      "UPDATE runs SET state='running',updated_at=now() WHERE id=$1",
+      [r.id],
     );
     await c.query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
       r.id,
-      JSON.stringify({ state: "blocked", reason }),
+      { state: "running", provider: r.request.provider },
     ]);
-    await c.query(
-      "INSERT INTO messages(user_id,project,agent,role,body) VALUES($1,$2,$3,'system',$4)",
-      [r.user_id, r.project, r.agent, reason],
-    );
     await c.query("COMMIT");
-    return true;
   } catch (e) {
     await c.query("ROLLBACK");
     throw e;
   } finally {
     c.release();
   }
+  const allowed = async () => {
+    const [m] = await query(
+      "SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.active AND m.user_id=$1 AND m.project=$2",
+      [r.user_id, r.project],
+    );
+    return !!m && mayRun(m.role, r.agent);
+  };
+  async function finish(state: string, text: string, usage: unknown = null) {
+    const c = await db.connect();
+    try {
+      await c.query("BEGIN");
+      const updated = await c.query(
+        "UPDATE runs SET state=$2,reason=$3,updated_at=now() WHERE id=$1 AND state='running' RETURNING id",
+        [r.id, state, state === "completed" ? null : text],
+      );
+      if (updated.rowCount) {
+        await c.query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
+          r.id,
+          {
+            state,
+            provider: "codex",
+            usage,
+            ...(state === "completed" ? {} : { reason: text }),
+          },
+        ]);
+        await c.query(
+          "INSERT INTO messages(user_id,project,agent,role,body) VALUES($1,$2,$3,$4,$5)",
+          [
+            r.user_id,
+            r.project,
+            r.agent,
+            state === "completed" ? "assistant" : "system",
+            text,
+          ],
+        );
+      }
+      await c.query("COMMIT");
+    } catch (e) {
+      await c.query("ROLLBACK");
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+  if (!(await allowed())) {
+    await finish("blocked", "Access was revoked before execution.");
+    return true;
+  }
+  const status = await codexStatus(r.user_id);
+  if (!["codex", "auto"].includes(r.request.provider) || !status.available) {
+    await finish(
+      "blocked",
+      r.request.provider === "auto"
+        ? blockers[r.agent]
+        : r.request.provider === "codex"
+          ? status.reason
+          : "The selected provider is not connected. No fallback was used.",
+    );
+    return true;
+  }
+  const abort = new AbortController();
+  shutdownController = abort;
+  const heartbeat = setInterval(async () => {
+    try {
+      const [current] = await query("SELECT state FROM runs WHERE id=$1", [
+        r.id,
+      ]);
+      if (current?.state !== "running" || !(await allowed())) abort.abort();
+      else
+        await query(
+          "UPDATE runs SET updated_at=now() WHERE id=$1 AND state='running'",
+          [r.id],
+        );
+    } catch {
+      abort.abort();
+    }
+  }, 1000);
+  try {
+    const history = await query(
+      "SELECT role,body FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 AND role IN ('user','assistant') AND created_at < (SELECT created_at FROM runs WHERE id=$4) ORDER BY id DESC LIMIT 20",
+      [r.user_id, r.project, r.agent, r.id],
+    );
+    const chronological = history
+      .reverse()
+      .map((m) => ({ role: m.role, body: m.body.slice(0, 8000) }));
+    chronological.push({ role: "user", body: r.request.message });
+    const sources = [];
+    const linked = linkedFlowSources(r.request.message, r.project);
+    for (const key of [
+      ...new Set([...(r.request.sourceIds || []), ...linked]),
+    ].slice(0, 3)) {
+      const [known] = await query(
+        "SELECT id FROM sources WHERE user_id=$1 AND project=$2 AND id=$3",
+        [r.user_id, r.project, key],
+      );
+      if (!known && !linked.includes(key))
+        throw Error(
+          "Import the selected source in this project before attaching it.",
+        );
+      let source;
+      try {
+        source = await flowRead(r.user_id, key);
+      } catch {
+        throw Error(
+          "The attached Flow source could not be verified. No content was sent to Codex.",
+        );
+      }
+      if (source.projectKey !== r.project)
+        throw Error("The Flow source belongs to a different project.");
+      sources.push({
+        id: key,
+        revision: source.updatedAt,
+        title: source.title,
+        description: String(source.description || "").slice(0, 20000),
+      });
+    }
+    if (sources.length) {
+      chronological.splice(chronological.length - 1, 0, {
+        role: "user",
+        body:
+          "Attached Flow sources, read for this request: " +
+          JSON.stringify(sources),
+      });
+      await query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
+        r.id,
+        { sources: sources.map((s) => ({ id: s.id, revision: s.revision })) },
+      ]);
+    }
+    const answer = await runCodex(
+      promptFor(r.agent, chronological),
+      abort.signal,
+    );
+    if (!(await allowed()))
+      await finish("blocked", "Access was revoked during the request.");
+    else await finish("completed", answer.text, answer.usage);
+  } catch (e: any) {
+    await finish(abort.signal.aborted ? "cancelled" : "failed", e.message);
+  } finally {
+    clearInterval(heartbeat);
+    shutdownController = undefined;
+  }
+  return true;
+}
+export async function recover() {
+  // Stale runs are interrupted, never automatically replayed or billed again.
+  const rows = await query(
+    "UPDATE runs SET state='interrupted',reason='Worker stopped before completion. Review this request before resubmitting.',updated_at=now() WHERE state='running' AND updated_at<now()-interval '30 seconds' RETURNING id",
+  );
+  for (const r of rows)
+    await query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
+      r.id,
+      { state: "interrupted" },
+    ]);
 }
 if (process.argv[1]?.endsWith("worker.ts")) {
-  const timer = setInterval(
-    () => tick().catch(() => console.error("Worker failed to process a job")),
-    1000,
-  );
-  const stop = async () => {
+  let active = false;
+  const timer = setInterval(async () => {
+    if (active) return;
+    active = true;
+    try {
+      await recover();
+      await tick();
+    } catch {
+      console.error("Worker failed to process a job");
+    } finally {
+      active = false;
+    }
+  }, 1000);
+  process.on("SIGTERM", () => {
     clearInterval(timer);
-    await db.end();
-    process.exit(0);
-  };
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
+    shutdownController?.abort();
+    const wait = setInterval(async () => {
+      if (!active) {
+        clearInterval(wait);
+        await db.end();
+        process.exit(0);
+      }
+    }, 100);
+  });
+  process.on("SIGINT", () => {
+    clearInterval(timer);
+    shutdownController?.abort();
+    const wait = setInterval(async () => {
+      if (!active) {
+        clearInterval(wait);
+        await db.end();
+        process.exit(0);
+      }
+    }, 100);
+  });
   console.log("QA Studio worker started");
 }

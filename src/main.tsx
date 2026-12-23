@@ -1,3 +1,5 @@
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
@@ -26,6 +28,9 @@ async function api(path: string, body?: unknown, method = "POST") {
 function App() {
   const [me, setMe] = useState<any>(null),
     [config, setConfig] = useState<any>(),
+    [provider, setProvider] = useState("auto"),
+    [contextSource, setContextSource] = useState(""),
+    [codex, setCodex] = useState<any>({ available: false }),
     [project, setProject] = useState("FL"),
     [agent, setAgent] = useState<Agent>("analysis"),
     [tab, setTab] = useState("workspace");
@@ -98,7 +103,10 @@ function App() {
       });
     load();
     const timer = setInterval(load, 3500);
-    api("/integrations").then((v) => setIntegrations(v.items));
+    api("/integrations").then((v) => {
+      setIntegrations(v.items);
+      setCodex(v.codex);
+    });
     return () => {
       live = false;
       clearInterval(timer);
@@ -197,7 +205,8 @@ function App() {
       await api("/projects/" + project + "/runs", {
         agent,
         message: draft,
-        provider: "auto",
+        provider,
+        sourceIds: contextSource ? [contextSource] : [],
         environment: env,
         platforms: platform === "both" ? ["android", "ios"] : [platform],
         retries,
@@ -220,6 +229,7 @@ function App() {
             value={project}
             onChange={(e) => {
               setProject(e.target.value);
+              setContextSource("");
               setPlatform(e.target.value === "FL" ? "web" : "both");
               setMessages([]);
               setRuns([]);
@@ -323,8 +333,9 @@ function App() {
           <span className="badge">Local pilot</span>
         </header>
         <div className="notice">
-          Application services are running. AI, team sign-in and test execution
-          require connection setup. Requests never generate simulated passes.
+          {codex.available
+            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Live test execution and publication are still unavailable."
+            : "Connect Codex CLI on this Mac to enable AI chat. Team sign-in and test execution require separate setup."}
         </div>
         {error && (
           <div className="error" role="alert">
@@ -638,10 +649,38 @@ function App() {
                 messages.map((m) => (
                   <article className={"message " + m.role} key={m.id}>
                     <small>
-                      {m.role === "user" ? "YOU" : "CONNECTION STATUS"} /{" "}
-                      {new Date(m.created_at).toLocaleTimeString()}
+                      {m.role === "user"
+                        ? "YOU"
+                        : m.role === "assistant"
+                          ? "CODEX CLI"
+                          : "CONNECTION STATUS"}{" "}
+                      / {new Date(m.created_at).toLocaleTimeString()}
                     </small>
-                    <p>{m.body}</p>
+                    {m.role === "assistant" ? (
+                      <div className="markdown">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            img: ({ alt }) => (
+                              <span>{alt || "Image omitted"}</span>
+                            ),
+                            a: ({ children, href }) => (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {children}
+                              </a>
+                            ),
+                          }}
+                        >
+                          {m.body}
+                        </ReactMarkdown>
+                      </div>
+                    ) : (
+                      <p>{m.body}</p>
+                    )}
                   </article>
                 ))
               ) : (
@@ -680,15 +719,48 @@ function App() {
                   rows={3}
                   maxLength={8000}
                 />
+                <label>
+                  Attach a Flow source
+                  <select
+                    value={contextSource}
+                    onChange={(e) => setContextSource(e.target.value)}
+                  >
+                    <option value="">Conversation only</option>
+                    {sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.id} / {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="muted">
+                  Codex receives up to 20 recent messages from this project and
+                  agent. Attached sources are reread from Flow.
+                </p>
                 <div className="row">
-                  <select aria-label="AI provider" disabled>
-                    <option>Auto / awaiting connection</option>
-                    <option>ChatGPT</option>
-                    <option>Codex CLI</option>
-                    <option>Claude</option>
+                  <select
+                    aria-label="AI provider"
+                    value={provider}
+                    onChange={(e) => setProvider(e.target.value)}
+                  >
+                    <option value="auto">
+                      Auto
+                      {codex.available
+                        ? " / Codex CLI"
+                        : " / awaiting connection"}
+                    </option>
+                    <option value="codex" disabled={!codex.available}>
+                      Codex CLI
+                    </option>
+                    <option value="chatgpt" disabled>
+                      ChatGPT / unavailable
+                    </option>
+                    <option value="claude" disabled>
+                      Claude / unavailable
+                    </option>
                   </select>
                   <button disabled={busy || !draft.trim()}>
-                    Save request ↑
+                    {codex.available ? "Send message ↑" : "Save request ↑"}
                   </button>
                 </div>
               </form>
@@ -696,17 +768,46 @@ function App() {
             {current.length > 0 && (
               <section className="panel">
                 <h2>Request history</h2>
+                {current
+                  .filter((r) => ["queued", "running"].includes(r.state))
+                  .map((r) => (
+                    <div className="row" key={r.id} role="status">
+                      <p>
+                        Codex {r.state} / {r.id.slice(0, 8)}
+                      </p>
+                      <button
+                        onClick={() =>
+                          action(async () => {
+                            await api("/runs/" + r.id + "/cancel", {});
+                            await refresh();
+                          })
+                        }
+                      >
+                        Cancel request
+                      </button>
+                    </div>
+                  ))}
                 {current.map((r) => (
                   <button
                     className="run-row"
                     key={r.id}
-                    onClick={() => setSelected(r)}
+                    onClick={() =>
+                      action(async () =>
+                        setSelected(await api("/runs/" + r.id)),
+                      )
+                    }
                   >
                     <div>
                       <b>{r.request.message.slice(0, 85)}</b>
                       <small>{r.id}</small>
                     </div>
-                    <span className="badge warn">{r.state}</span>
+                    <span
+                      className={
+                        "badge " + (r.state === "completed" ? "good" : "warn")
+                      }
+                    >
+                      {r.state}
+                    </span>
                   </button>
                 ))}
               </section>
@@ -714,6 +815,14 @@ function App() {
             {selected && (
               <section className="panel" aria-live="polite">
                 <h2>Request {selected.id.slice(0, 8)}</h2>
+                {selected.events
+                  ?.filter((e: any) => e.body.usage)
+                  .map((e: any) => (
+                    <p key={e.id}>
+                      Codex usage / Input {e.body.usage.input_tokens} tokens /
+                      Output {e.body.usage.output_tokens} tokens
+                    </p>
+                  ))}
                 <p>
                   {runs.find((r) => r.id === selected.id)?.reason ||
                     selected.reason ||
@@ -728,7 +837,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.1 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.2 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>

@@ -206,3 +206,77 @@ test("case drafts require imported source and optimistic revision", async () => 
     0,
   );
 });
+
+test("cancellation is owner-scoped and idempotent", async () => {
+  const r = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/runs",
+    headers,
+    payload: {
+      agent: "analysis",
+      message: "Cancel me",
+      requestKey: randomUUID(),
+    },
+  });
+  const url = "/api/runs/" + r.json().id + "/cancel";
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url,
+        headers: { origin, cookie: "session=" + sid2 },
+        payload: {},
+      })
+    ).statusCode,
+    404,
+  );
+  assert.equal(
+    (await app.inject({ method: "POST", url, headers, payload: {} })).json()
+      .cancelled,
+    true,
+  );
+  assert.equal(
+    (await app.inject({ method: "POST", url, headers, payload: {} })).json()
+      .cancelled,
+    false,
+  );
+});
+test("manual provider selection never silently falls back", async () => {
+  const r = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/runs",
+    headers,
+    payload: {
+      agent: "analysis",
+      provider: "claude",
+      message: "Provider check",
+      requestKey: randomUUID(),
+    },
+  });
+  await tick();
+  const [row] = await query("SELECT * FROM runs WHERE id=$1", [r.json().id]);
+  assert.equal(row.state, "blocked");
+  assert.match(row.reason, /No fallback/);
+});
+test("an abandoned run is interrupted without retry", async () => {
+  const { recover } = await import("../server/worker");
+  const r = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/runs",
+    headers,
+    payload: {
+      agent: "analysis",
+      message: "Recovery check",
+      requestKey: randomUUID(),
+    },
+  });
+  await query(
+    "UPDATE runs SET state='running',updated_at=now()-interval '1 minute' WHERE id=$1",
+    [r.json().id],
+  );
+  await recover();
+  const [row] = await query("SELECT state FROM runs WHERE id=$1", [
+    r.json().id,
+  ]);
+  assert.equal(row.state, "interrupted");
+});

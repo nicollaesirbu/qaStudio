@@ -18,6 +18,7 @@ import {
 } from "./domain";
 import { flowRead } from "./flow";
 import { embed } from "./embedding";
+import { codexStatus } from "./codex";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -94,7 +95,7 @@ export async function buildApp() {
   app.get("/api/config", async () => ({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
-    version: "0.1.0",
+    version: "0.2.0",
   }));
   app.post("/api/auth/local", async (req, reply) => {
     if (!["127.0.0.1", "::1"].includes(req.ip))
@@ -144,7 +145,8 @@ export async function buildApp() {
       [req.actor.id],
     ),
   }));
-  app.get("/api/integrations", async () => ({
+  app.get("/api/integrations", async (req) => ({
+    codex: await codexStatus(req.actor.id),
     items: [
       {
         name: "PostgreSQL + pgvector",
@@ -165,10 +167,17 @@ export async function buildApp() {
           "Personal identity verified before every read. Test Management operations are not available in the installed CLI.",
       },
       {
-        name: "ChatGPT / Codex / Claude",
+        name: "Codex CLI",
+        status: (await codexStatus(req.actor.id)).available
+          ? "Connected"
+          : "Not connected",
+        detail: (await codexStatus(req.actor.id)).reason,
+      },
+      {
+        name: "ChatGPT / Claude",
         status: "Not connected",
         detail:
-          "A hosted multi-user entitlement and spending limit must be verified. No AI calls are billed.",
+          "Manual selection is unavailable until these providers are configured.",
       },
       {
         name: "Playwright / AltTester",
@@ -262,6 +271,24 @@ export async function buildApp() {
     } finally {
       c.release();
     }
+  });
+  app.post("/api/runs/:id/cancel", async (req: any) => {
+    const [r] = await query("SELECT * FROM runs WHERE id=$1 AND user_id=$2", [
+      z.string().uuid().parse(req.params.id),
+      req.actor.id,
+    ]);
+    if (!r) reject(404, "Run not found");
+    await membership(req, r.project, r.agent === "regression");
+    const rows = await query(
+      "UPDATE runs SET state='cancelled',reason='Cancelled by user',updated_at=now() WHERE id=$1 AND state IN ('queued','running') RETURNING id",
+      [r.id],
+    );
+    if (rows.length)
+      await query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
+        r.id,
+        { state: "cancelled" },
+      ]);
+    return { cancelled: rows.length > 0 };
   });
   app.get("/api/runs/:id", async (req: any) => {
     const [r] = await query("SELECT * FROM runs WHERE id=$1 AND user_id=$2", [

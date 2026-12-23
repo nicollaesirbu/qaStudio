@@ -8,6 +8,10 @@ export const agents = [
 ] as const;
 export const runInput = z.object({
   agent: z.enum(agents),
+  sourceIds: z
+    .array(z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/))
+    .max(3)
+    .default([]),
   message: z.string().trim().min(1).max(8000),
   provider: z.enum(["auto", "chatgpt", "codex", "claude"]).default("auto"),
   environment: z.enum(["Dev", "QA", "Staging"]).default("Dev"),

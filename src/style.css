@@ -519,3 +519,36 @@ li {
     max-width: 100%;
   }
 }
+.markdown {
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 15px 0;
+}
+.markdown th,
+.markdown td {
+  border: 1px solid #cddfd3;
+  text-align: left;
+  padding: 9px;
+  vertical-align: top;
+}
+.markdown pre {
+  white-space: pre-wrap;
+  background: #e2ede6;
+  padding: 14px;
+  border-radius: 8px;
+}
+.markdown h2 {
+  margin: 22px 0 12px;
+}
+.markdown h3 {
+  margin-top: 18px;
+}
+.markdown p {
+  white-space: normal;
+}
