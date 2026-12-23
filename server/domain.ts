@@ -65,7 +65,7 @@ export const blockers: Record<string, string> = {
   executor:
     "A versioned Flow Test Management case and an execution adapter are required before running steps.",
   automation:
-    "A verified Passed case version, repository and automation adapter are required before creating a pull request.",
+    "A verified Passed case version, repository and automation adapter are required before generating tests on a separate branch.",
   regression:
     "Configure the repository, build commands, device checks and environment before starting a regression.",
 };

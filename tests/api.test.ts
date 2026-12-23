@@ -30,7 +30,17 @@ after(async () => {
     "DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE user_id=ANY($1))",
     [ids],
   );
+  await query(
+    "DELETE FROM regression_events WHERE run_id IN (SELECT id FROM regression_runs WHERE user_id=ANY($1))",
+    [ids],
+  );
+  await query(
+    "DELETE FROM regression_attempts WHERE run_id IN (SELECT id FROM regression_runs WHERE user_id=ANY($1))",
+    [ids],
+  );
   for (const table of [
+    "regression_runs",
+    "regression_configs",
     "automation_jobs",
     "automation_repositories",
     "browser_executions",
@@ -441,4 +451,105 @@ test("automation endpoints enforce owner access and never expose another job", a
       .statusCode,
     404,
   );
+});
+
+test("regression start, configuration and results require QA lead permission", async () => {
+  for (const route of ["regressions", "regression-config"])
+    assert.equal(
+      (await app.inject({ url: "/api/projects/FL/" + route, headers }))
+        .statusCode,
+      403,
+    );
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/regressions",
+        headers,
+        payload: {},
+      })
+    ).statusCode,
+    403,
+  );
+});
+test("five-minute monitoring records due checks once and recovery never replays a run", async () => {
+  const { monitorRegressions, recoverRegressions } =
+    await import("../server/regression-service");
+  const run = randomUUID();
+  await query(
+    "INSERT INTO regression_runs(id,user_id,project,request_key,config,request,state,next_monitor_at) VALUES($1,$2,'FL',$3,'{}','{}','running',now()-interval '1 second')",
+    [run, id, randomUUID()],
+  );
+  assert.equal(await monitorRegressions(), 1);
+  assert.equal(await monitorRegressions(), 0);
+  const [check] = await query(
+    "SELECT extract(epoch from(next_monitor_at-last_monitor_at))::int AS seconds FROM regression_runs WHERE id=$1",
+    [run],
+  );
+  assert.equal(check.seconds, 300);
+  const events = await query(
+    "SELECT * FROM regression_events WHERE run_id=$1 AND kind='monitor'",
+    [run],
+  );
+  assert.equal(events.length, 1);
+  assert.equal(events[0].body.workerResponsive, true);
+  await query(
+    "UPDATE regression_runs SET updated_at=now()-interval '1 minute' WHERE id=$1",
+    [run],
+  );
+  await recoverRegressions();
+  const [recovered] = await query("SELECT * FROM regression_runs WHERE id=$1", [
+    run,
+  ]);
+  assert.equal(recovered.state, "interrupted");
+  assert.equal(recovered.verdict, "Blocked");
+  assert.equal(recovered.analysis_state, "not_run");
+  assert.equal(recovered.next_monitor_at, null);
+});
+
+test("regression reports retain a blocked runner verdict and remain owner scoped", async () => {
+  const run = randomUUID();
+  const item = {
+    id: "case",
+    title: "Case",
+    file: "tests/case.spec.ts",
+    line: 1,
+  };
+  await query("UPDATE memberships SET role='lead' WHERE user_id=ANY($1)", [
+    [id, other],
+  ]);
+  try {
+    await query(
+      "INSERT INTO regression_runs(id,user_id,project,request_key,config,request,state,inventory,verdict) VALUES($1,$2,'FL',$3,'{}','{}','blocked',$4,'Blocked')",
+      [run, id, randomUUID(), JSON.stringify([item])],
+    );
+    await query(
+      "INSERT INTO regression_attempts(id,run_id,ordinal,kind,state,results) VALUES($1,$2,1,'initial','blocked',$3)",
+      [
+        randomUUID(),
+        run,
+        JSON.stringify([{ ...item, status: "Passed", duration: 1 }]),
+      ],
+    );
+    const response = await app.inject({
+      url: "/api/regressions/" + run + "/report",
+      headers,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().results.verdict, "Blocked");
+    assert.equal(response.json().results.summary.passed, 1);
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/regressions/" + run + "/report",
+          headers: { ...headers, cookie: "session=" + sid2 },
+        })
+      ).statusCode,
+      404,
+    );
+  } finally {
+    await query("UPDATE memberships SET role='tester' WHERE user_id=ANY($1)", [
+      [id, other],
+    ]);
+  }
 });

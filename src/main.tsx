@@ -1,3 +1,4 @@
+import { Regression } from "./Regression";
 import { Automation } from "./Automation";
 import { Executor } from "./Executor";
 import ReactMarkdown from "react-markdown";
@@ -601,63 +602,7 @@ function App() {
               />
             )}
             {agent === "regression" && (
-              <section className="panel">
-                <h2>Regression configuration</h2>
-                <div className="controls">
-                  <label>
-                    Environment
-                    <select
-                      value={env}
-                      onChange={(e) => setEnv(e.target.value)}
-                    >
-                      {["Dev", "QA", "Staging"].map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Platform
-                    <select
-                      value={platform}
-                      onChange={(e) => setPlatform(e.target.value)}
-                    >
-                      {(project === "FL"
-                        ? ["web"]
-                        : ["android", "ios", "both"]
-                      ).map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Retry limit
-                    <input
-                      type="number"
-                      min="0"
-                      max="5"
-                      value={retries}
-                      onChange={(e) => setRetries(Number(e.target.value))}
-                    />
-                  </label>
-                </div>
-                <div className="metrics">
-                  {["Executed", "Passed", "Failed", "Blocked"].map((x) => (
-                    <div key={x}>
-                      <span>{x}</span>
-                      <strong>—</strong>
-                    </div>
-                  ))}
-                </div>
-                <p>
-                  No verified regression results yet. Connect the runner to
-                  enable execution and failed-test actions.
-                </p>
-                <div className="inline">
-                  <button disabled>Start regression</button>
-                  <button disabled>Re-run failed tests</button>
-                  <button disabled>Analyze failed tests</button>
-                </div>
-              </section>
+              <Regression key={project} project={project} />
             )}
             <section className="panel conversation">
               <div className="row">
@@ -856,7 +801,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.4 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.5 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>

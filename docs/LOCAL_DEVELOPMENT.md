@@ -39,7 +39,7 @@ npm run build
 npm run local
 ```
 
-Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. The launcher starts the database, API and worker when necessary. Migration is idempotent but is not a numbered production migration framework. The current seed creates the configured owner plus the pilot projects `FL` and `JM3`; changing `.env` later does not rewrite an existing owner row.
+Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. The launcher starts the database, API, general worker and regression service when necessary. Migration is idempotent but is not a numbered production migration framework. The current seed creates the configured owner plus the pilot projects `FL` and `JM3`; changing `.env` later does not rewrite an existing owner row.
 
 ## Daily use
 
@@ -48,26 +48,29 @@ Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. T
 - **Test Executor:** choose a saved case, explicit target, environment and tested build. Prepare with Codex, review every assertion and dependency, approve, then execute. Inspect per-step results and download the report.
 - **Authenticated browser cases:** open the sign-in browser, log in manually on the host Mac, return to the target site, and save the session. Do not put passwords in test data or plan JSON. Clear the saved session when it is no longer needed.
 - **Test Automation:** configure a managed repository, generate from Passed evidence, validate and commit on a separate branch; optional push never creates a PR.
-- **Regression:** advisory conversations and access gates exist; device execution remains pending.
+- **Regression Runner:** as QA lead, configure a compatible managed repository and local branches, choose target/environment/build and rerun policy, review the suite, then start. Inspect attempts, monitor events and analysis; rerun Failed tests or download the report. See [the runner guide](REGRESSION_RUNNER.md). Native device execution remains pending.
 
 Current browser plans are based on the initial page DOM. They are not an unrestricted browser agent. Unsupported or ambiguous steps should be Blocked rather than filled with guessed locators or invented business expectations. Use isolated test data: business actions can write to the target application and automatic data cleanup is not implemented.
 
 ## Processes and local state
 
-| Location/service                      | Contents                                         |
-| ------------------------------------- | ------------------------------------------------ |
-| `127.0.0.1:4310`                      | Built UI and API                                 |
-| `127.0.0.1:55432`                     | Dedicated PostgreSQL instance                    |
-| `.local/api.pid`, `.local/worker.pid` | Launcher process IDs                             |
-| `.local/api.log`, `.local/worker.log` | Local service logs                               |
-| `.local/postgres`                     | Database files                                   |
-| `.local/models`                       | Downloaded embedding model                       |
-| `.local/browser-auth`                 | Sensitive target-site session state              |
-| `.local/evidence/<id>`                | Execution screenshots and DOM/assertion evidence |
+| Location/service                                 | Contents                                           |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `127.0.0.1:4310`                                 | Built UI and API                                   |
+| `127.0.0.1:55432`                                | Dedicated PostgreSQL instance                      |
+| `.local/api.pid`, `.local/worker.pid`            | Launcher process IDs                               |
+| `.local/api.log`, `.local/worker.log`            | Local service logs                                 |
+| `.local/regression.pid`, `.local/regression.log` | Regression service process and log                 |
+| `.local/regression/worktrees/<id>`               | Pinned regression branches and worktrees           |
+| `.local/regression/artifacts/<id>`               | Private attempt reports and merge-conflict details |
+| `.local/postgres`                                | Database files                                     |
+| `.local/models`                                  | Downloaded embedding model                         |
+| `.local/browser-auth`                            | Sensitive target-site session state                |
+| `.local/evidence/<id>`                           | Execution screenshots and DOM/assertion evidence   |
 
 Before stopping a service, check that its PID still belongs to this checkout's expected Node process. Send SIGTERM to that process; the worker cancels active work during orderly shutdown. Do not delete `.local` to restart: it contains the database and evidence. Run `npm run local` to restart services. Automatic restart after reboot and backup/restore automation are not implemented.
 
-For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
+For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker` and `npm run regression-worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
 
 ## Validation
 
@@ -96,3 +99,9 @@ The recorded 0.3 verification had 26 passing automated tests plus a complete UI 
 ## Public repository boundary
 
 Commit source, lockfiles, tests and documentation. Keep generated configuration, database files, model caches, authentication state, raw conversations, imported requirements and execution evidence local unless separately reviewed and explicitly approved for publication. A code push does not imply publishing reports to Flow. No license has been selected in this repository.
+
+## Regression service operations
+
+The launcher manages the regression service separately from chat/browser execution. The service claims one regression at a time, while each attempt supports one to four Playwright workers. Stop or cancel runs before maintenance. After an unexpected stop, the next service marks stale active runs Interrupted after the 30-second heartbeat window; it does not replay them. Start a new run after reviewing partial observations. Worktrees and reports remain local for diagnosis; automatic retention is pending. Keep source repositories trusted and maintain their local branches explicitly: the runner does not fetch, push, create PRs or move source branches.
+
+Current validation is 38 passing automated tests plus live synthetic UI verification of initial execution, automatic/manual reruns, Codex analysis and persistent dashboard reports. That fixture is separate from real product environments and its temporary records were cleaned up. Five-minute monitoring is covered by a due-deadline database test.

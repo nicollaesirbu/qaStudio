@@ -1,3 +1,4 @@
+import { regressionRoutes } from "./regression-routes";
 import { automationRoutes } from "./automation-routes";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -101,7 +102,7 @@ export async function buildApp() {
   app.get("/api/config", async () => ({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
-    version: "0.4.0",
+    version: "0.5.0",
   }));
   app.post("/api/auth/local", async (req, reply) => {
     if (!["127.0.0.1", "::1"].includes(req.ip))
@@ -497,6 +498,7 @@ export async function buildApp() {
   });
   executionRoutes(app, membership);
   automationRoutes(app, membership);
+  regressionRoutes(app, (req, project) => membership(req, project, true));
   if (existsSync(resolve("dist")))
     await app.register(serve, { root: resolve("dist") });
   return app;

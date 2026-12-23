@@ -26,6 +26,7 @@ const pids = {};
 for (const [name, file] of [
   ["api", "server/index.ts"],
   ["worker", "server/worker.ts"],
+  ["regression", "server/regression-service.ts"],
 ]) {
   const path = root + "/.local/" + name + ".pid";
   if (existsSync(path)) {

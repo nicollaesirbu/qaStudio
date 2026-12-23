@@ -1,8 +1,8 @@
 # Architecture
 
-## Current implementation: local pilot 0.4
+## Current implementation: local pilot 0.5
 
-One Mac runs the web/API process, a separate worker process and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
+One Mac runs the web/API process, a separate general worker, a regression service and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
 
 ```mermaid
 flowchart LR
@@ -10,6 +10,10 @@ flowchart LR
     UI --> API[Fastify API on loopback]
     API --> DB[(PostgreSQL and pgvector)]
     Worker[Node worker] --> DB
+    Regression[Regression service] --> DB
+    Regression --> Git
+    Regression --> PW
+    Regression --> Codex
     API --> Flow[Official Flow CLI - verified personal reads]
     Worker --> Flow
     Worker --> Codex[Owner Codex CLI - ephemeral JSON turns]
@@ -40,7 +44,7 @@ flowchart LR
 | Retrieval              | Generate local 384-dimensional embeddings and search pgvector                                       | `server/embedding.ts`, source/search routes in `server/app.ts` |
 | Persistence/bootstrap  | Schema, database access, migrations and local processes                                             | `server/schema.sql`, `server/db.ts`, `scripts/`                |
 
-There is no message broker or vector database service separate from PostgreSQL. The queues are database rows. Advisory locks serialize claims within each queue; a single local worker services browser jobs and chat jobs. This is not yet a general resource scheduler.
+There is no message broker or vector database service separate from PostgreSQL. The queues are database rows. Advisory locks serialize claims within each queue; a single local worker services browser jobs and chat jobs. A separate regression service serializes whole regression workflows while each web attempt may use one to four browser workers. The general worker remains available during regression. This is not yet a general resource scheduler or a device lease system.
 
 ## Browser execution lifecycle
 
@@ -92,6 +96,9 @@ erDiagram
     USERS ||--o{ CASES : owns
     CASES ||--o{ ATTEMPTS : verifies
     CASES ||--o{ BROWSER_EXECUTIONS : snapshots
+    USERS ||--o{ REGRESSION_RUNS : requests
+    REGRESSION_RUNS ||--o{ REGRESSION_ATTEMPTS : retains
+    REGRESSION_RUNS ||--o{ REGRESSION_EVENTS : records
 ```
 
 - Sources are keyed by user, project and source ID, with imported revision and optional embedding.
@@ -137,8 +144,40 @@ flowchart TB
 
 The target control plane owns policy, identity, provenance and durable workflow state. Workers advertise capabilities, acquire leases for devices/build resources and return immutable observations. Artifacts remain private with lifecycle policies. Provider access must be supported for the selected deployment model; sharing the local owner's subscription is not the team architecture.
 
-Migration should preserve run IDs and source/version semantics while replacing filesystem artifacts with managed storage and moving orchestration behind authenticated worker connections. Device leases, independent platform starts, five-minute regression monitoring and approved Flow publication belong to this future layer.
+Migration should preserve run IDs and source/version semantics while replacing filesystem artifacts with managed storage and moving orchestration behind authenticated worker connections. Device leases, independent platform starts and approved Flow publication belong to this future layer. The local regression service already implements persisted five-minute monitoring.
 
 ## Test Automation extension (0.4)
 
 `automation_repositories` stores per-user/project destination settings. `automation_jobs` snapshots the source execution, repository, recommendation, generated files, provenance, validation and Git references. `server/automation-contract.ts` verifies eligibility and evidence; `automation-generator.ts` and fixed templates preserve the approved plan; `automation-git.ts` manages isolated worktrees and branch operations; `automation-worker.ts` coordinates the lifecycle. `src/Automation.tsx` exposes review and explicit validation/commit/push controls. No Pull Request endpoint or automatic merge exists. See the [workflow and current adapter boundaries](TEST_AUTOMATION.md).
+
+## Regression Runner extension (0.5)
+
+`server/regression-routes.ts` enforces QA lead access and owner-scoped records. Configurations are stored per owner/project; each run snapshots its configuration and reviewed request. `regression-service.ts` claims jobs using a database advisory lock, rechecks authorization and keeps a one-second heartbeat. `regression-engine.ts` prepares an isolated Git worktree from pinned local refs, merges the requested source, checks the managed scaffold and TypeScript, and runs the fixed Playwright command. The structured reporter emits test discovery and individual results. PostgreSQL stores progressive results, full attempt history, counts, workflow state and analysis; private JSON reports live under `.local/regression/artifacts/<run-id>`.
+
+```mermaid
+sequenceDiagram
+    actor Lead as QA lead
+    participant API
+    participant DB as PostgreSQL
+    participant Runner as Regression service
+    participant Git as Isolated Git worktree
+    participant PW as Playwright
+    participant AI as Codex CLI
+    Lead->>API: Reviewed suite, target, build and rerun policy
+    API->>DB: Queue immutable request
+    Runner->>DB: Claim and authorize
+    Runner->>Git: Pin base/source SHAs, create branch and merge
+    Runner->>PW: Preflight browser and target
+    loop Initial suite and configured Failed-only reruns
+        Runner->>PW: Execute exact selected test identities
+        PW-->>Runner: Discovery and per-test observations
+        Runner->>DB: Persist results and every attempt
+    end
+    Note over Runner,DB: Separate timer checks persisted monitoring deadlines every 15 seconds; next deadline is 5 minutes after each check
+    Runner->>AI: Analyze failed, recovered and blocked observations
+    AI-->>Runner: Advisory analysis, no verdict changes
+    Runner->>DB: Complete run with reconciled counts
+    Lead->>API: Dashboard, report or explicit Failed-only rerun
+```
+
+Five-minute observations are distinct from worker liveness and UI refresh. Monitoring deadlines survive service restarts; stale active runs become Interrupted without action replay. A cancelled or incomplete workflow cannot receive a clean Passed verdict even if some test assertions passed. Failures retained from previous attempts remain visible after recovery. The UI is in `src/Regression.tsx`. See [the runner contract](REGRESSION_RUNNER.md) for adapter boundaries and operations.

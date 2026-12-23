@@ -37,9 +37,9 @@ External product regression, real-site sign-in providers, mobile devices and tea
 - Use a separate branch with optional push and no Pull Request. Technical repairs may follow project policy; business changes and removals require the configured approver. Integration remains manual.
 - Gate: generated tests pass repository checks and independent execution without weakened assertions, shared mutable fixtures or unverified cleanup.
 
-### 4. Mobile/Unity and Regression Runner
+### 4. Native Mobile/Unity regression adapters
 
-- Implement repository preparation from `qaAutomation`, merging `pre-release` into a new regression branch; record commit IDs and conflict resolution.
+- Managed web branch preparation from `qaAutomation` plus `pre-release`, pinned commit IDs, conflict blocking, monitoring and Failed-only reruns are delivered in 0.5. Extend those contracts to native project adapters.
 - Add build artifacts, device inventory/leases, AltTester connection checks and platform readiness states.
 - Launch each selected platform when it is ready; monitor at least every five minutes.
 - Support configurable reruns while preserving every attempt, then automatic analysis of remaining failures.
@@ -81,3 +81,11 @@ Do not convert these missing contracts into invented application behavior. Conti
 ## Increment 0.4
 
 Implemented a managed Playwright repository adapter with configurable destination/base/remote, Passed-evidence validation, Codex recommendations, deterministic case generation, independent/repeated browser validation and separate-branch commits. Optional push verifies the remote commit. No Pull Requests are created. Native existing-framework adapters, shared server-data isolation/cleanup and generalized maintenance are still pending. See [Test Automation](TEST_AUTOMATION.md).
+
+## Increment 0.5
+
+Delivered the lead-only managed web Regression Runner on `main`, after merging `feat/test-automation`, without a Pull Request. Includes isolated branch preparation, exact revision tracking, real Playwright execution, a separate durable job service, five-minute monitoring, automatic and manual Failed-only reruns, preserved attempt history, Codex analysis and dashboard/report retrieval.
+
+Validation: 38 automated tests, TypeScript/Vite build and dependency audit; a synthetic live UI regression with three cases verified two automatic rerun selections followed by one manual rerun selection, exact visit counts, real Codex analysis, report access and reload persistence. Monitoring was verified by exercising a due persisted deadline and checking its next 300-second interval, not by claiming a five-minute wall-clock soak.
+
+Next: native repository/build/Unity/AltTester adapters and resource leases, followed by approved Flow publication and team rollout. The web increment is not certification of a product regression or completion of the full mobile MVP. See [Regression Runner](REGRESSION_RUNNER.md).

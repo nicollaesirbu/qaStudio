@@ -34,3 +34,19 @@ CREATE TABLE IF NOT EXISTS automation_repositories(
  PRIMARY KEY(user_id,project)
 );
 ALTER TABLE automation_jobs ADD COLUMN IF NOT EXISTS repository jsonb;
+CREATE TABLE IF NOT EXISTS regression_configs(
+ user_id text REFERENCES users(id),project text NOT NULL,config jsonb NOT NULL,PRIMARY KEY(user_id,project)
+);
+CREATE TABLE IF NOT EXISTS regression_runs(
+ id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,request_key uuid NOT NULL,
+ config jsonb NOT NULL,request jsonb NOT NULL,state text NOT NULL DEFAULT 'queued',reason text,
+ branch text,base_sha text,merge_sha text,head_sha text,inventory jsonb NOT NULL DEFAULT '[]',summary jsonb NOT NULL DEFAULT '{}',verdict text,
+ analysis text,analysis_state text NOT NULL DEFAULT 'pending',last_monitor_at timestamptz,next_monitor_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(user_id,request_key)
+);
+CREATE TABLE IF NOT EXISTS regression_attempts(
+ id uuid PRIMARY KEY,run_id uuid REFERENCES regression_runs(id),ordinal integer NOT NULL,kind text NOT NULL,state text NOT NULL DEFAULT 'running',selection jsonb NOT NULL DEFAULT '[]',results jsonb NOT NULL DEFAULT '[]',errors jsonb NOT NULL DEFAULT '[]',exit_code integer,
+ started_at timestamptz NOT NULL DEFAULT now(),finished_at timestamptz,UNIQUE(run_id,ordinal)
+);
+CREATE TABLE IF NOT EXISTS regression_events(id bigserial PRIMARY KEY,run_id uuid REFERENCES regression_runs(id),kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS regression_queue ON regression_runs(state,created_at);

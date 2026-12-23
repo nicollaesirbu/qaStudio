@@ -27,7 +27,7 @@ These are product requirements, not a claim that all four execution adapters alr
 
 The interface uses English labels, a very pale green background and a darker green navigation sidebar. Each agent has its own conversation and recent history. Users select a project and can inspect source requirements, saved cases and integration status.
 
-The target Regression Runner dashboard includes run ID, build, environment, executed/passed/failed/blocked counts and the actions **Start regression**, **Re-run failed tests** and **Analyze failed tests**. For web regression, select the environment before execution. Current regression controls are placeholders behind a server-side QA lead permission check.
+The target Regression Runner dashboard includes run ID, build, environment, executed/passed/failed/blocked counts and the actions **Start regression**, **Re-run failed tests** and **Analyze failed tests**. For web regression, select the environment before execution. The 0.5 managed web adapter implements these controls with server-side QA lead permission checks, isolated branch preparation, preserved attempts and monitoring. Native build/device/AltTester adapters and approved Flow publication remain pending; see [Regression Runner](REGRESSION_RUNNER.md).
 
 The current Test Executor adds target URL, environment, tested build, browser sign-in preparation, plan review, execution history, per-step evidence and a downloadable report. A review is required for every generated browser plan in this increment; configurable per-project autonomy is future work.
 

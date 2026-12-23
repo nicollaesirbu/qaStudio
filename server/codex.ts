@@ -190,7 +190,7 @@ export const instructions: Record<string, string> = {
   automation:
     "Review automation requirements and supplied Passed evidence. The Test Automation panel generates tests from verified executor plans, validates them and commits on a separate branch. Direct the tester there to start jobs. Preserve every business assertion. Never claim this chat has modified files. Pull Requests and automatic merging are disabled.",
   regression:
-    "Help the QA lead interpret supplied regression results and plan runs. You cannot start builds, access devices or publish reports in this chat integration.",
+    "Help the QA lead interpret saved regression results. The Regression Runner panel prepares an isolated branch, runs managed web suites, monitors every five minutes and reruns Failed cases. This chat cannot start runs or publish reports; direct the lead to the panel. Mobile/device adapters are not available. Never claim a test ran without recorded evidence.",
 };
 export function promptFor(
   agent: string,
