@@ -18,6 +18,7 @@ import {
 } from "./domain";
 import { flowRead } from "./flow";
 import { embed } from "./embedding";
+import { executionRoutes } from "./execution-routes";
 import { codexStatus } from "./codex";
 
 declare module "fastify" {
@@ -28,7 +29,11 @@ declare module "fastify" {
 export async function buildApp() {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
   await app.register(cookie);
-  await app.register(rateLimit, { max: 150, timeWindow: "1 minute" });
+  await app.register(rateLimit, {
+    max: (req) => (req.method === "GET" ? 600 : 60),
+    keyGenerator: (req) => req.ip + (req.method === "GET" ? ":read" : ":write"),
+    timeWindow: "1 minute",
+  });
   const origin = process.env.APP_ORIGIN || "http://127.0.0.1:5173";
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -95,7 +100,7 @@ export async function buildApp() {
   app.get("/api/config", async () => ({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
-    version: "0.2.0",
+    version: "0.3.0",
   }));
   app.post("/api/auth/local", async (req, reply) => {
     if (!["127.0.0.1", "::1"].includes(req.ip))
@@ -181,9 +186,9 @@ export async function buildApp() {
       },
       {
         name: "Playwright / AltTester",
-        status: "Not connected",
+        status: "Web executor available",
         detail:
-          "Execution adapters and the approved repository/environment must be configured.",
+          "Local browser execution with reviewed plans and step evidence. AltTester remains pending.",
       },
     ],
   }));
@@ -426,9 +431,17 @@ export async function buildApp() {
           "SELECT * FROM attempts WHERE case_id=$1 ORDER BY created_at DESC LIMIT 1",
           [c.id],
         );
+        const [latestExecution] = await query(
+          "SELECT state,verdict FROM browser_executions WHERE case_id=$1 AND (jsonb_array_length(results)>0 OR state IN ('queued','running','completed','interrupted')) ORDER BY created_at DESC LIMIT 1",
+          [c.id],
+        );
         return {
           ...c,
-          eligible: eligible(c.functional_hash, a),
+          eligible:
+            eligible(c.functional_hash, a) &&
+            (!latestExecution ||
+              (latestExecution.state === "completed" &&
+                latestExecution.verdict === "Passed")),
           latestAttempt: a || null,
         };
       }),
@@ -481,6 +494,7 @@ export async function buildApp() {
     if (!updated) reject(409, "Case changed. Reload before saving");
     return updated;
   });
+  executionRoutes(app, membership);
   if (existsSync(resolve("dist")))
     await app.register(serve, { root: resolve("dist") });
   return app;

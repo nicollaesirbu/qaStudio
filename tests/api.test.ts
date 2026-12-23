@@ -31,6 +31,7 @@ after(async () => {
     [ids],
   );
   for (const table of [
+    "browser_executions",
     "runs",
     "messages",
     "audit",
@@ -279,4 +280,129 @@ test("an abandoned run is interrupted without retry", async () => {
     r.json().id,
   ]);
   assert.equal(row.state, "interrupted");
+});
+
+test("execution reports and evidence are private; review and case versions are enforced", async () => {
+  const [c] = await query("SELECT * FROM cases WHERE user_id=$1 LIMIT 1", [id]);
+  const execution = randomUUID();
+  const plan = {
+    steps: [
+      {
+        step: 1,
+        expected: c.steps[0].expected,
+        dependsOn: [],
+        actions: [],
+        assertions: [
+          { type: "visible", locator: { by: "text", value: "Visible" } },
+        ],
+        blockedReason: "",
+      },
+    ],
+  };
+  await query(
+    "INSERT INTO browser_executions(id,user_id,project,case_id,snapshot,target,environment,build,request_key,state,plan) VALUES($1,$2,'FL',$3,$4,'https://example.test/','QA','test-build',$5,'ready',$6)",
+    [
+      execution,
+      id,
+      c.id,
+      JSON.stringify(c),
+      randomUUID(),
+      JSON.stringify(plan),
+    ],
+  );
+  for (const suffix of ["", "/report", "/evidence/step-1.png"])
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/executions/" + execution + suffix,
+          headers: { cookie: "session=" + sid2 },
+        })
+      ).statusCode,
+      404,
+    );
+  assert.equal(
+    (
+      await app.inject({
+        url: "/api/executions/" + execution + "/report",
+        headers,
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        url: "/api/executions/" + execution + "/evidence/step-1.png",
+        headers,
+      })
+    ).statusCode,
+    404,
+  );
+  const start = (body: any) =>
+    app.inject({
+      method: "POST",
+      url: "/api/executions/" + execution + "/start",
+      headers,
+      payload: body,
+    });
+  assert.equal((await start({ plan, reviewed: false })).statusCode, 400);
+  const changed = structuredClone(plan);
+  changed.steps[0].expected = "Weakened expectation";
+  assert.equal(
+    (await start({ plan: changed, reviewed: true })).statusCode,
+    400,
+  );
+  await query("UPDATE cases SET functional_hash='changed' WHERE id=$1", [c.id]);
+  assert.equal((await start({ plan, reviewed: true })).statusCode, 409);
+  await query("UPDATE cases SET functional_hash=$2 WHERE id=$1", [
+    c.id,
+    c.functional_hash,
+  ]);
+  assert.equal((await start({ plan, reviewed: true })).statusCode, 200);
+  assert.equal((await start({ plan, reviewed: true })).statusCode, 409);
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/executions/" + execution + "/cancel",
+        headers,
+        payload: {},
+      })
+    ).json().cancelled,
+    true,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/browser-session/open",
+        headers,
+        payload: { target: "https://example.test/" },
+      })
+    ).statusCode,
+    403,
+  );
+});
+
+test("an interrupted browser worker preserves observed failures and never retries", async () => {
+  const { executionTick } = await import("../server/execution-worker");
+  const [c] = await query("SELECT * FROM cases WHERE user_id=$1 LIMIT 1", [id]);
+  const execution = randomUUID();
+  await query(
+    "INSERT INTO browser_executions(id,user_id,project,case_id,snapshot,target,environment,build,request_key,state,results,updated_at) VALUES($1,$2,'FL',$3,$4,'https://example.test/','QA','test-build',$5,'running',$6,now()-interval '1 minute')",
+    [
+      execution,
+      id,
+      c.id,
+      JSON.stringify(c),
+      randomUUID(),
+      JSON.stringify([{ step: 1, status: "Failed" }]),
+    ],
+  );
+  await executionTick();
+  const [r] = await query("SELECT * FROM browser_executions WHERE id=$1", [
+    execution,
+  ]);
+  assert.equal(r.state, "interrupted");
+  assert.equal(r.verdict, "Failed");
 });

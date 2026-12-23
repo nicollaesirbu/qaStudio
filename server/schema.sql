@@ -10,3 +10,12 @@ CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,user_id text,action te
 CREATE TABLE IF NOT EXISTS cases(id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,source_id text NOT NULL,title text NOT NULL,revision integer NOT NULL DEFAULT 1,functional_hash text NOT NULL,steps jsonb NOT NULL,created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS attempts(id uuid PRIMARY KEY,case_id uuid REFERENCES cases(id),functional_hash text NOT NULL,verdict text NOT NULL,steps jsonb NOT NULL,environment text NOT NULL,build text NOT NULL,created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS approvals(id uuid PRIMARY KEY,run_id uuid REFERENCES runs(id),user_id text REFERENCES users(id),revision text NOT NULL,decision text CHECK(decision IN ('approved','rejected')),created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS browser_executions(
+ id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,
+ case_id uuid REFERENCES cases(id),snapshot jsonb NOT NULL,target text NOT NULL,
+ environment text NOT NULL,build text NOT NULL,state text NOT NULL DEFAULT 'queued_plan',
+ plan jsonb,results jsonb NOT NULL DEFAULT '[]',verdict text,reason text,
+ request_key uuid NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(user_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS browser_execution_queue ON browser_executions(state,created_at);

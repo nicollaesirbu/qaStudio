@@ -1,0 +1,199 @@
+import { savedBrowserAuth } from "./browser-auth";
+import { db, query } from "./db";
+import { codexStatus, runCodex } from "./codex";
+import { validatePlan } from "./execution-plan";
+import {
+  openBrowser,
+  domSnapshot,
+  plannerPrompt,
+  executePlan,
+} from "./browser-executor";
+let controller: AbortController | undefined;
+export function stopExecution() {
+  controller?.abort();
+}
+export async function executionTick() {
+  const c = await db.connect();
+  let r: any;
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock(431002)");
+    await c.query(
+      "UPDATE browser_executions SET state='interrupted',verdict=CASE WHEN results @> '[{\"status\":\"Failed\"}]'::jsonb THEN 'Failed' ELSE 'Blocked' END,reason='Worker interrupted; no automatic retry.',updated_at=now() WHERE state IN ('running','planning') AND updated_at<now()-interval '30 seconds'",
+    );
+    if (
+      (
+        await c.query(
+          "SELECT 1 FROM browser_executions WHERE state IN ('running','planning') LIMIT 1",
+        )
+      ).rowCount
+    ) {
+      await c.query("COMMIT");
+      return false;
+    }
+    r = (
+      await c.query(
+        "SELECT * FROM browser_executions WHERE state IN ('queued_plan','queued') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
+      )
+    ).rows[0];
+    if (!r) {
+      await c.query("COMMIT");
+      return false;
+    }
+    await c.query(
+      "UPDATE browser_executions SET state=$2,updated_at=now() WHERE id=$1",
+      [r.id, r.state === "queued_plan" ? "planning" : "running"],
+    );
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+  const abort = new AbortController();
+  controller = abort;
+  const allowed = async () =>
+    !!(
+      await query(
+        "SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.active AND m.user_id=$1 AND m.project=$2",
+        [r.user_id, r.project],
+      )
+    ).length;
+  const pulse = setInterval(async () => {
+    try {
+      const [row] = await query(
+        "SELECT state FROM browser_executions WHERE id=$1",
+        [r.id],
+      );
+      if (!["planning", "running"].includes(row?.state) || !(await allowed()))
+        abort.abort();
+      else
+        await query(
+          "UPDATE browser_executions SET updated_at=now() WHERE id=$1 AND state IN ('planning','running')",
+          [r.id],
+        );
+    } catch {
+      abort.abort();
+    }
+  }, 1000);
+  const timeout = setTimeout(() => abort.abort(), 10 * 60 * 1000);
+  try {
+    if (r.user_id !== "owner" || !(await allowed()))
+      throw Error("Local owner authorization unavailable.");
+    const [current] = await query(
+      "SELECT functional_hash FROM cases WHERE id=$1",
+      [r.case_id],
+    );
+    if (current?.functional_hash !== r.snapshot.functional_hash)
+      throw Error("Case changed. Prepare a new execution.");
+    const storageState = await savedBrowserAuth(r.user_id, r.project, r.target);
+    if (r.state === "queued_plan") {
+      if (!(await codexStatus(r.user_id)).available)
+        throw Error("Codex CLI is not connected.");
+      const browser = await openBrowser(r.target, abort.signal, {
+        storageState,
+      });
+      let dom;
+      try {
+        await browser.page.goto(r.target, { waitUntil: "domcontentloaded" });
+        dom = await domSnapshot(browser.page);
+      } finally {
+        await browser.close();
+      }
+      const answer = await runCodex(
+        plannerPrompt(r.snapshot, dom, r.target),
+        abort.signal,
+      );
+      let plan;
+      try {
+        plan = validatePlan(
+          JSON.parse(answer.text),
+          r.snapshot.steps,
+          r.target,
+        );
+      } catch {
+        throw Error(
+          "Codex returned an invalid or incomplete plan. No steps were executed.",
+        );
+      }
+      if (!(await allowed()) || abort.signal.aborted)
+        throw Error("Execution cancelled or access revoked.");
+      await query(
+        "UPDATE browser_executions SET state='ready',plan=$2,updated_at=now() WHERE id=$1 AND state='planning'",
+        [r.id, JSON.stringify(plan)],
+      );
+    } else {
+      const plan = validatePlan(r.plan, r.snapshot.steps, r.target);
+      const result = await executePlan({
+        id: r.id,
+        target: r.target,
+        plan,
+        signal: abort.signal,
+        storageState,
+        onStep: async (results) => {
+          await query(
+            "UPDATE browser_executions SET results=$2,verdict=CASE WHEN state='cancelled' THEN $3 ELSE verdict END,updated_at=now() WHERE id=$1 AND state IN ('running','cancelled')",
+            [
+              r.id,
+              JSON.stringify(results),
+              results.some((s) => s.status === "Failed") ? "Failed" : "Blocked",
+            ],
+          );
+        },
+      });
+      if (!(await allowed()) || abort.signal.aborted)
+        throw Error("Execution cancelled, timed out or access revoked.");
+      const conn = await db.connect();
+      try {
+        await conn.query("BEGIN");
+        const changed = await conn.query(
+          "UPDATE browser_executions SET state='completed',verdict=$2,results=$3,updated_at=now() WHERE id=$1 AND state='running' RETURNING id",
+          [r.id, result.verdict, JSON.stringify(result.results)],
+        );
+        if (changed.rowCount)
+          await conn.query(
+            "INSERT INTO attempts(id,case_id,functional_hash,verdict,steps,environment,build) VALUES($1,$2,$3,$4,$5,$6,$7)",
+            [
+              r.id,
+              r.case_id,
+              r.snapshot.functional_hash,
+              result.verdict,
+              JSON.stringify(result.results),
+              r.environment,
+              r.build,
+            ],
+          );
+        await conn.query("COMMIT");
+      } catch (e) {
+        await conn.query("ROLLBACK");
+        throw e;
+      } finally {
+        conn.release();
+      }
+    }
+  } catch (e) {
+    await query(
+      "UPDATE browser_executions SET state='blocked',verdict=CASE WHEN results @> '[{\"status\":\"Failed\"}]'::jsonb THEN 'Failed' ELSE 'Blocked' END,reason=$2,updated_at=now() WHERE id=$1 AND state IN ('planning','running')",
+      [
+        r.id,
+        e instanceof Error &&
+        [
+          "Local owner authorization unavailable.",
+          "Case changed. Prepare a new execution.",
+          "Codex CLI is not connected.",
+          "Codex returned an invalid or incomplete plan. No steps were executed.",
+          "Execution cancelled, timed out or access revoked.",
+          "Execution cancelled or access revoked.",
+        ].includes(e.message)
+          ? e.message
+          : "Browser preparation or execution unavailable. Check target access and local browser.",
+      ],
+    );
+  } finally {
+    clearInterval(pulse);
+    clearTimeout(timeout);
+    controller = undefined;
+  }
+  return true;
+}

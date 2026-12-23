@@ -186,7 +186,7 @@ export const instructions: Record<string, string> = {
   analysis:
     "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules.",
   executor:
-    "Help the tester review steps and evidence. You have no live browser or device execution tool. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
+    "Help the tester review steps and evidence. The Browser test execution panel can prepare and execute reviewed plans using Playwright. This chat cannot start execution; direct the tester to that panel. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
   automation:
     "Review automation requirements and propose code from supplied Passed evidence. Preserve every business assertion. You cannot change files, create a PR or merge code in this chat integration.",
   regression:

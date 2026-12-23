@@ -1,6 +1,6 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.2 adds owner-only Codex CLI conversations to the application foundation. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. Version 0.3 adds reviewed browser test execution to the owner-only Codex CLI integration. The full four-agent MVP remains in development.
 
 ## Run on this Mac
 
@@ -38,19 +38,19 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 
 ## Remaining integrations
 
-| Capability            | Current state                   | Required next step                                                        |
-| --------------------- | ------------------------------- | ------------------------------------------------------------------------- |
-| AI chat               | Owner-only Codex CLI chat       | Authorized team access with user attribution and spending controls        |
-| Flow Test Management  | Local drafts only               | Supported contract for cases, ordered steps, versions and writes          |
-| Test Executor         | Advisory chat, no execution     | Versioned Flow cases and verified Playwright/AltTester execution adapters |
-| Test Automation       | Eligibility rules only          | Execution evidence, business-coverage checks and repository adapter       |
-| Regression Runner     | Lead-only page and request gate | Build/device adapters, scheduling, retries and result ingestion           |
-| Approvals and reports | Schema prepared                 | Version-bound approval service, Flow publication and readback             |
-| Team deployment       | Not enabled                     | Google client, invitations, personal connections and HTTPS                |
-| RAG at scale          | Small catalog implementation    | Incremental sync and the retrieval benchmark at thousands of cases        |
-| Operations            | Local launcher                  | Resource leases, recovery, backups, retention and launchd                 |
+| Capability            | Current state                            | Required next step                                                  |
+| --------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| AI chat               | Owner-only Codex CLI chat                | Authorized team access with user attribution and spending controls  |
+| Flow Test Management  | Local drafts only                        | Supported contract for cases, ordered steps, versions and writes    |
+| Test Executor         | Reviewed browser plans and step evidence | Flow Test Management sync, advanced browser flows and AltTester     |
+| Test Automation       | Eligibility rules only                   | Execution evidence, business-coverage checks and repository adapter |
+| Regression Runner     | Lead-only page and request gate          | Build/device adapters, scheduling, retries and result ingestion     |
+| Approvals and reports | Schema prepared                          | Version-bound approval service, Flow publication and readback       |
+| Team deployment       | Not enabled                              | Google client, invitations, personal connections and HTTPS          |
+| RAG at scale          | Small catalog implementation             | Incremental sync and the retrieval benchmark at thousands of cases  |
+| Operations            | Local launcher                           | Resource leases, recovery, backups, retention and launchd           |
 
-A blocked request is a connection status. It is never presented as an AI answer or a test verdict. This build does not run product tests, merge code or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
+A blocked request is a connection status. It is never presented as an AI answer or a test verdict. This build can execute reviewed browser cases; it does not merge code or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
 
 ## Verification
 
@@ -68,13 +68,29 @@ Set CODEX_LOCAL_ENABLED=true to enable the local owner's connection. CODEX_EXECU
 
 Choose Auto or Codex CLI in any agent conversation. Only the owner account can use this connection. Each agent has separate project-scoped conversation history. Up to 20 recent messages, each bounded to 8,000 characters, are replayed into an ephemeral CLI turn. This is application-managed conversational context, not a shared CLI thread. Attach up to three imported Flow sources through the request API, or one through the UI. Sources are reread with the verified Flow identity before their content is sent to Codex. Exact intra-hub-dev.web.app/browse links in the current message are also resolved when they belong to the selected project.
 
-The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegation features disabled, user configuration ignored and web search disabled. This increment provides advice and test-case drafting in chat. Execution, file changes and publication require the later adapters. Existing global CLI account settings still govern allowance and credits. The app does not set up an API key or buy credits.
+The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegation features disabled, user configuration ignored and web search disabled. This increment provides advice and test-case drafting in chat. The separate Test Executor panel handles reviewed browser execution. Repository changes and publication require later adapters. Existing global CLI account settings still govern allowance and credits. The app does not set up an API key or buy credits.
 
 The worker serializes requests, records running/completed/failed states, supports cancellation and enforces a three-minute timeout. Interrupted requests are never automatically replayed. Public events retain completion state, source revisions and numeric usage. Raw stderr, reasoning and tool payloads are not saved or returned. Responses use Markdown with tables and code blocks. Raw HTML and remote image rendering are disabled.
 
-Verification includes 19 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. Google multi-user login and individual team provider connections remain pending.
+Verification includes 26 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. Google multi-user login and individual team provider connections remain pending.
 
 References
 
 - https://learn.chatgpt.com/docs/non-interactive-mode
 - https://learn.chatgpt.com/docs/app-server
+
+## Browser Test Executor (0.3)
+
+Open **Test Executor**, choose a saved local case, target URL, environment and tested build, then **Prepare with Codex**. The worker reads the initial DOM in a fresh Chrome context and asks Codex for a structured execution plan. Review the source steps, locators, actions, assertions and dependencies, then select the review checkbox and **Execute reviewed plan**. The plan cannot remove/reorder steps or change their expected text. AI proposals are not proof of business coverage: the tester reviews that mapping before execution.
+
+For authentication, enter the target URL and select **Open sign-in browser**. Sign in manually in the Chrome window on this Mac, return to the target application, and select **Save browser session**. The encrypted-at-rest state of the host disk is the host's responsibility; the app stores private browser session files under ignored `.local/browser-auth` with restricted permissions. Saved sessions are scoped to owner/project/origin and expire after 12 hours. Each execution copies that state into a new browser context. **Clear browser session** deletes the saved state. Password entry in execution plans is rejected. Do not put credentials in case data or plans.
+
+Supported operations: navigate within the target origin, click, fill non-password fields, select and check/uncheck. Supported assertions: visibility, exact rendered text/value, count, enabled/disabled, checked/unchecked and URL. A completed click is not a Passed step: reviewed assertions must succeed. Assertion mismatch is Failed; unavailable actions, missing prerequisites, cancellation and unsupported operations are Blocked. Dependent steps stop after non-passing prerequisites; independent steps continue. No automatic retries or locator repairs occur.
+
+Each execution retains an immutable case snapshot and functional hash, source revision as imported, environment, build, reviewed plan and per-step timestamps/results. Attempt results determine automation eligibility for the matching functional version. Executed steps retain masked viewport screenshots, a bounded DOM inventory, performed actions and assertion outcomes. Files stay in `.local/evidence/<execution-id>` and are served only through authenticated, owner-scoped routes. Reports include locators for Passed cases. Inputs/textareas are masked in screenshots; DOM inventories omit input values. Page text can still contain sensitive information, so use isolated test data and review evidence before sharing. There is no video or Playwright trace capture in this version.
+
+Execution is serialized on the local worker, with cancellation and a ten-minute total deadline. A stopped worker leaves an interrupted/Blocked execution; it never replays actions. An approved plan is rejected if the case's functional content changes before execution. Browser sessions and evidence are excluded from Git. No reports are published to Flow or Jira.
+
+Requires installed Google Chrome (default) or a Playwright browser channel set through EXECUTOR_BROWSER_CHANNEL. Mobile/AltTester, popup workflows during execution, frames, file upload/download, multi-account orchestration, automatic test-data provisioning/cleanup and adaptive multi-page exploration remain pending. For unsupported or ambiguous steps, the plan must retain a Blocked reason. Preparing a plan opens only the target page; it does not execute case actions. Authenticated login behavior depends on the target site's automation restrictions.
+
+References: [Playwright locators](https://playwright.dev/docs/api/class-locator), [isolated browser contexts](https://playwright.dev/docs/api/class-browsercontext).

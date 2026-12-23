@@ -1,3 +1,4 @@
+import { Executor } from "./Executor";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import React, { useEffect, useState, useRef } from "react";
@@ -243,7 +244,11 @@ function App() {
           >
             {me.projects.map((p: any) => (
               <option key={p.project} value={p.project}>
-                {p.project === "FL" ? "Intra-Hub / Web" : "JM3 / Unity"}
+                {p.project === "FL"
+                  ? "Intra-Hub / Web"
+                  : p.project === "JM3"
+                    ? "JM3 / Unity"
+                    : p.project}
               </option>
             ))}
           </select>
@@ -334,7 +339,7 @@ function App() {
         </header>
         <div className="notice">
           {codex.available
-            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Live test execution and publication are still unavailable."
+            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Browser execution is available in Test Executor. Publication remains unavailable."
             : "Connect Codex CLI on this Mac to enable AI chat. Team sign-in and test execution require separate setup."}
         </div>
         {error && (
@@ -581,6 +586,16 @@ function App() {
           </>
         ) : (
           <>
+            {agent === "executor" && (
+              <Executor
+                key={project}
+                project={project}
+                cases={cases}
+                onComplete={() => {
+                  void refresh();
+                }}
+              />
+            )}
             {agent === "regression" && (
               <section className="panel">
                 <h2>Regression configuration</h2>
@@ -837,7 +852,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.2 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.3 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>
