@@ -104,3 +104,12 @@ Next: execute the prepared mobile regression from QA Studio under the framework'
 Delivered native prepared-regression launch from the UI on `main`, without a Pull Request. Includes explicit platform/device/reset review, pinned candidate/build identity, independent platform execution lanes, five-minute monitoring, native TRX and referenced evidence imports, per-test history, bounded automatic reruns and manually reviewed Failed-fixture reruns. Reruns include the full fixture's prerequisites and retain FreshRun semantics; the dashboard shows recovered tests separately.
 
 Validation: 67 automated tests, successful TypeScript/Vite build and zero-vulnerability dependency audit, plus synthetic browser interaction with the actual installed JM3 TRX parser. It does not claim a real device regression, a signed build or Cloudflare publication. Native AI failure analysis, approved Flow publication, multi-user execution connections, retention and hybrid workers remain separate milestones.
+
+
+## Increment 0.8
+
+Delivered automatic Mobile/Unity AI failure analysis after all reruns plus the **Analyze failed tests** control. Added immutable execution snapshots, versioned analysis history, bounded saved-log excerpts and image inputs, validated result/evidence citations, recovered-test handling, cancellation, access rechecks, stale recovery and supersession on a new rerun. Test verdicts and business assertions are unchanged by AI output.
+
+Validation: 77 automated tests, TypeScript/Vite build and dependency audit. Live browser verification used synthetic native regression data and two real Codex calls: automatic and manual, each with imported log excerpts and two screenshots. Both analyses survived reload, cited stored evidence and preserved the Failed verdict. No physical device regression, report publication or test repair was performed.
+
+Next: approved Flow publication, broader native adapters, evidence retention and team execution connections. AI analysis is advisory and does not implement autonomous test maintenance.

@@ -1,3 +1,4 @@
+import { queueNativeAnalysis, analysisTerminal } from "./native-analysis";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
@@ -45,6 +46,10 @@ export function nativeRoutes(
     return {
       ...run,
       attempts,
+      analyses: await query(
+        "SELECT id,trigger,revision,state,input,result,usage,reason,created_at,finished_at FROM native_analyses WHERE run_id=$1 ORDER BY created_at DESC LIMIT 20",
+        [run.id],
+      ),
       ...nativeAggregate(attempts),
       verdict: run.verdict,
       selection,
@@ -176,6 +181,10 @@ export function nativeRoutes(
         [randomUUID(), run.id, attempts.length + 1, selection],
       );
       await c.query(
+        "UPDATE native_analyses SET state='superseded',reason='A newer execution was requested.',finished_at=now(),updated_at=now() WHERE run_id=$1 AND state IN ('queued','running')",
+        [run.id],
+      );
+      await c.query(
         "UPDATE native_runs SET state='queued',reason=NULL,updated_at=now() WHERE id=$1",
         [run.id],
       );
@@ -188,6 +197,60 @@ export function nativeRoutes(
       c.release();
     }
   });
+  app.post("/api/native-runs/:id/analyze", async (req: any) => {
+    const run = await owned(req);
+    owner(req);
+    const { requestKey } = z
+      .object({ requestKey: z.string().uuid() })
+      .strict()
+      .parse(req.body);
+    const c = await db.connect();
+    try {
+      await c.query("BEGIN");
+      const current = (
+        await c.query("SELECT * FROM native_runs WHERE id=$1 FOR UPDATE", [
+          run.id,
+        ])
+      ).rows[0];
+      if (!analysisTerminal.includes(current.state))
+        fail(409, "Wait until execution and all reruns finish.");
+      const attempts = (
+        await c.query(
+          "SELECT * FROM native_attempts WHERE run_id=$1 ORDER BY ordinal",
+          [run.id],
+        )
+      ).rows;
+      const analysis = await queueNativeAnalysis(
+        c,
+        current,
+        attempts,
+        "manual",
+        requestKey,
+      );
+      if (!analysis)
+        fail(409, "No observed Failed tests are available for analysis.");
+      await c.query("COMMIT");
+      return { id: analysis.id, state: analysis.state };
+    } catch (e) {
+      await c.query("ROLLBACK");
+      throw e;
+    } finally {
+      c.release();
+    }
+  });
+  app.post(
+    "/api/native-runs/:id/analyses/:analysis/cancel",
+    async (req: any) => {
+      const run = await owned(req);
+      owner(req);
+      const id = z.string().uuid().parse(req.params.analysis);
+      const rows = await query(
+        "UPDATE native_analyses SET state='cancelled',reason='Cancelled by QA lead.',finished_at=now(),updated_at=now() WHERE id=$1 AND run_id=$2 AND state IN ('queued','running') RETURNING id",
+        [id, run.id],
+      );
+      return { cancelled: !!rows.length };
+    },
+  );
   app.post("/api/native-runs/:id/cancel", async (req: any) => {
     const run = await owned(req);
     owner(req);

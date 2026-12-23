@@ -1,6 +1,6 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.7 adds prepared Mobile/Unity regression launch, native results/evidence and Failed-fixture reruns alongside build preparation and the web Regression Runner. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. Version 0.8 adds automatic and manual AI analysis of native regression failures using saved results, logs and screenshots. Prepared Mobile/Unity execution and the web Regression Runner remain available. The full four-agent MVP remains in development.
 
 ## Documentation
 
@@ -11,6 +11,7 @@ An English-language local QA workspace using the approved pale green design. Ver
 - [Regression Runner: branch preparation, monitoring and reruns](docs/REGRESSION_RUNNER.md)
 - [Mobile/Unity: JM3 builds, devices and AltTester](docs/MOBILE_UNITY.md)
 - [Native execution, evidence and Failed reruns](docs/NATIVE_REGRESSION.md)
+- [Native AI failure analysis](docs/NATIVE_FAILURE_ANALYSIS.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
 The implementation is an owner-only local pilot, not the completed team MVP. See the roadmap for integration boundaries and remaining work.
@@ -57,7 +58,7 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 | Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
 | Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
-| Regression Runner     | Managed web and prepared native runs, evidence and reruns         | Native AI failure analysis and approved Flow reporting     |
+| Regression Runner     | Managed web and prepared native runs, evidence and reruns         | Approved Flow reporting and broader native adapters     |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
 | Team deployment       | Not enabled                                                | Google client, invitations, personal connections and HTTPS         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |

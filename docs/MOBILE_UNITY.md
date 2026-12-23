@@ -66,7 +66,7 @@ Cancellation signals the bridge and allows the framework to stop its owned proce
 
 After a platform is released and runtime/WDA configuration passes, its card displays the verified `test:prepared-regression` command. Run it from that checkout's `JM3Autotests` directory after confirming the target device and accepting FreshRun's app uninstall/local-data reset. Android and iOS commands can be started separately using the framework's platform leases; the shared-backend TeamOffer lease remains intact. The iOS-only omission rules remain the framework's responsibility.
 
-Version 0.7 adds **Start mobile regression**, native result/evidence ingestion and Failed-fixture reruns directly in this panel. See [Native regression](NATIVE_REGRESSION.md) for selection, FreshRun review, per-attempt history and recovery. Native AI failure analysis remains pending. Existing web execution/reruns remain operational. No Flow or Jira reports are published.
+Version 0.7 adds **Start mobile regression**, native result/evidence ingestion and Failed-fixture reruns directly in this panel. See [Native regression](NATIVE_REGRESSION.md) for selection, FreshRun review, per-attempt history and recovery. Version 0.8 adds [native AI failure analysis](NATIVE_FAILURE_ANALYSIS.md) after reruns and from the dashboard. Existing web execution/reruns remain operational. No Flow or Jira reports are published.
 
 ## Verification
 

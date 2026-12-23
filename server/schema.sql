@@ -79,3 +79,13 @@ CREATE TABLE IF NOT EXISTS native_attempts(
 );
 CREATE TABLE IF NOT EXISTS native_events(id bigserial PRIMARY KEY,run_id uuid REFERENCES native_runs(id) ON DELETE CASCADE,kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS native_queue ON native_runs(state,created_at);
+CREATE TABLE IF NOT EXISTS native_analyses(
+ id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES native_runs(id) ON DELETE CASCADE,
+ request_key uuid NOT NULL,trigger text NOT NULL CHECK(trigger IN ('automatic','manual')),
+ revision integer NOT NULL,source jsonb NOT NULL,state text NOT NULL DEFAULT 'queued',
+ input jsonb,result jsonb,usage jsonb,reason text,
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),finished_at timestamptz,
+ UNIQUE(run_id,request_key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS native_analysis_active ON native_analyses(run_id) WHERE state IN ('queued','running');
+CREATE INDEX IF NOT EXISTS native_analysis_queue ON native_analyses(state,created_at);

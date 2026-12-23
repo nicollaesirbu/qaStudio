@@ -1,3 +1,9 @@
+import {
+  queueNativeAnalysis,
+  nativeAnalysisTick,
+  recoverNativeAnalyses,
+  stopNativeAnalysis,
+} from "./native-analysis";
 import { randomUUID } from "node:crypto";
 import { db, query } from "./db";
 import { runMobileBridge, verifyMobileRepository } from "./mobile-engine";
@@ -243,6 +249,19 @@ export async function nativeTick(
           },
         ],
       );
+      if (!automatic)
+        await queueNativeAnalysis(
+          tx,
+          {
+            ...run,
+            state: "completed",
+            summary: aggregate.summary,
+            verdict: aggregate.verdict,
+            reason: null,
+          },
+          attempts,
+          "automatic",
+        );
       await tx.query("COMMIT");
     } catch (e) {
       await tx.query("ROLLBACK");
@@ -279,6 +298,29 @@ export async function nativeTick(
         aggregate.summary.failed ? "Failed" : "Blocked",
       ],
     );
+    if (state === "blocked") {
+      const tx = await db.connect();
+      try {
+        await tx.query("BEGIN");
+        const current = (
+          await tx.query("SELECT * FROM native_runs WHERE id=$1 FOR UPDATE", [
+            run.id,
+          ])
+        ).rows[0];
+        const all = (
+          await tx.query(
+            "SELECT * FROM native_attempts WHERE run_id=$1 ORDER BY ordinal",
+            [run.id],
+          )
+        ).rows;
+        await queueNativeAnalysis(tx, current, all, "automatic");
+        await tx.query("COMMIT");
+      } catch {
+        await tx.query("ROLLBACK");
+      } finally {
+        tx.release();
+      }
+    }
   } finally {
     clearInterval(pulse);
     controllers.delete(controller);
@@ -286,7 +328,12 @@ export async function nativeTick(
   return true;
 }
 if (process.argv[1]?.endsWith("native-service.ts")) {
-  const active = { Android: false, IOS: false, monitor: false };
+  const active = {
+    Android: false,
+    IOS: false,
+    monitor: false,
+    analysis: false,
+  };
   const timers = (["Android", "IOS"] as const).map((p) =>
     setInterval(async () => {
       if (active[p]) return;
@@ -303,6 +350,20 @@ if (process.argv[1]?.endsWith("native-service.ts")) {
       }
     }, 1000),
   );
+  const analysis = setInterval(async () => {
+    if (active.analysis) return;
+    active.analysis = true;
+    try {
+      await recoverNativeAnalyses();
+      await nativeAnalysisTick();
+    } catch {
+      console.error(
+        "Native analysis service failed; inspect persisted status.",
+      );
+    } finally {
+      active.analysis = false;
+    }
+  }, 1000);
   const monitor = setInterval(async () => {
     if (active.monitor) return;
     active.monitor = true;
@@ -318,6 +379,8 @@ if (process.argv[1]?.endsWith("native-service.ts")) {
     process.on(signal, () => {
       timers.forEach(clearInterval);
       clearInterval(monitor);
+      clearInterval(analysis);
+      stopNativeAnalysis();
       stopNative();
       const wait = setInterval(async () => {
         if (!Object.values(active).some(Boolean)) {

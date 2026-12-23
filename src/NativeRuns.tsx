@@ -1,3 +1,4 @@
+import { NativeAnalysis } from "./NativeAnalysis";
 import { useEffect, useState } from "react";
 async function api(path: string, body?: unknown) {
   const r = await fetch("/api" + path, {
@@ -286,6 +287,7 @@ export function NativeRuns({
                 </button>
               </div>
             )}
+          <NativeAnalysis detail={detail} busy={busy} act={act} api={api} />
           <h4>Test results and attempt history</h4>
           {detail.rows.map((r: any) => (
             <details key={r.fullName}>

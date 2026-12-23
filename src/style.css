@@ -618,3 +618,16 @@ li {
 .native-regression article {
   overflow-wrap: anywhere;
 }
+
+.native-analysis article {
+  border-top: 1px solid #d1e3d8;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.native-analysis h5 {
+  font-size: 14px;
+  margin: 8px 0;
+}
+.native-analysis .analysis-summary {
+  white-space: pre-wrap;
+}

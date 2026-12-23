@@ -120,3 +120,12 @@ Run migration and build before restarting the API. `npm run local` also manages 
 Native imported evidence is stored in `.local/native-evidence/<run UUID>/<attempt UUID>/` and must be backed up together with PostgreSQL. It is intentionally ignored by Git. Per-file/per-attempt limits are 256 MiB / 1 GiB and up to 1000 imported references; omitted files are reported as warnings. Retention/deletion automation is not implemented yet. Framework source reports remain under the configured checkout's `JM3Autotests/TestResults/Regression/`.
 
 Read [Native regression](NATIVE_REGRESSION.md) before starting FreshRun. Real device/build acceptance requires a prepared release, connected device and the reviewed destructive reset; synthetic application checks do not certify those external prerequisites.
+
+
+## Native AI failure analysis (0.8)
+
+Apply `npm run db:migrate` and rebuild before restarting the API and native service. There is no new provider credential: the feature uses the existing local owner's signed-in Codex CLI connection (`CODEX_LOCAL_ENABLED=true`). The native service now has an independent AI lane alongside Android and iOS lanes. If CLI access is unavailable, analysis is saved as Unavailable with no API fallback or automatic request replay.
+
+`native_analyses` contains snapshots, redacted context, validated output, references and numeric usage. Temporary image copies under `.local/native-analysis/<analysis UUID>/` are removed when a worker finishes or fails normally; a hard process crash may leave orphan staging directories for operator cleanup after checking no analysis process is using them. Original imported evidence is unchanged. Back up PostgreSQL and `.local/native-evidence` together.
+
+See [AI failure analysis](NATIVE_FAILURE_ANALYSIS.md) for context limits, retries and status handling. Stop all managed workers before integration tests that seed queues in the local database. The synthetic live UI check used the actual Codex CLI twice; model output was validated but was not treated as proof of a game defect.

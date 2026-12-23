@@ -803,3 +803,229 @@ test("Android can start with verified runtime settings while iOS WDA is blocked"
     );
   }
 });
+
+async function resetAnalyses() {
+  await query(
+    "DELETE FROM native_analyses WHERE run_id IN (SELECT id FROM native_runs WHERE project=$1)",
+    [project],
+  );
+  await query(
+    "UPDATE native_runs SET state='cancelled' WHERE project=$1 AND state='queued'",
+    [project],
+  );
+}
+function aiAnswer(prompt: string) {
+  const input = JSON.parse(
+    prompt.slice(
+      prompt.indexOf("JSON evidence:\n") + "JSON evidence:\n".length,
+    ),
+  );
+  return {
+    text: JSON.stringify({
+      summary: "Synthetic AI assessment; verdict unchanged.",
+      findings: input.tests.map((t: any) => ({
+        fullName: t.fullName,
+        classification: "insufficient_evidence",
+        confidence: "low",
+        observation: "Saved test assertion failed.",
+        hypothesis: "Review requirements before confirming a product defect.",
+        nextChecks: [
+          "Compare original business assertion with observed reward.",
+        ],
+        references: [
+          t.observations.find((o: any) => o.status === "Failed").reference,
+          ...input.logs.slice(0, 1).map((l: any) => l.reference),
+        ],
+      })),
+    }),
+    usage: { input_tokens: 100, output_tokens: 50 },
+  };
+}
+const aiDeps = {
+  status: async () => ({ available: true, reason: "Synthetic provider" }),
+  run: async (prompt: string) => aiAnswer(prompt),
+};
+test("AI queues only after all automatic reruns and includes recovered failures", async () => {
+  const { nativeAnalysisTick } = await import("../server/native-analysis");
+  await resetAnalyses();
+  const id = await start(1);
+  await nativeTick("Android", dependencies([row("Target", "Failed")]));
+  assert.equal(
+    (await query("SELECT id FROM native_analyses WHERE run_id=$1", [id]))
+      .length,
+    0,
+  );
+  assert.equal(
+    (
+      await request(`/api/native-runs/${id}/analyze`, {
+        requestKey: randomUUID(),
+      })
+    ).statusCode,
+    409,
+  );
+  await nativeTick("Android", dependencies([row("Target")]));
+  let d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.analyses[0].state, "queued");
+  assert.equal(d.analyses[0].revision, 2);
+  await nativeAnalysisTick(aiDeps);
+  d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.analyses[0].state, "completed");
+  assert.equal(d.analyses[0].input.tests[0].recovered, true);
+  assert.equal(d.verdict, "Passed with reruns");
+  assert.equal(d.analyses[0].usage.output_tokens, 50);
+});
+test("manual analysis is authorized, idempotent and retains prior analysis history", async () => {
+  const { nativeAnalysisTick } = await import("../server/native-analysis");
+  await resetAnalyses();
+  const id = await start();
+  await nativeTick("Android", dependencies([row("Target", "Failed")]));
+  await nativeAnalysisTick(aiDeps);
+  const url = `/api/native-runs/${id}/analyze`,
+    payload = { requestKey: randomUUID() };
+  assert.equal(
+    (await request(url, payload, { ...headers, cookie: "session=" + sid2 }))
+      .statusCode,
+    404,
+  );
+  const first = await request(url, payload);
+  assert.equal(first.statusCode, 200);
+  assert.equal((await request(url, payload)).json().id, first.json().id);
+  assert.equal(
+    (await request(url, { requestKey: randomUUID() })).json().id,
+    first.json().id,
+  );
+  await nativeAnalysisTick(aiDeps);
+  const d = (await request(`/api/native-runs/${id}/report`)).json();
+  assert.equal(d.analyses.length, 2);
+  assert.equal(d.analyses[0].trigger, "manual");
+  assert.equal(d.analyses[0].state, "completed");
+  assert.equal(d.verdict, "Failed");
+  assert.equal(d.summary.failed, 1);
+  await request(url, { requestKey: randomUUID() });
+  assert.equal((await request(url, payload)).json().id, first.json().id);
+});
+test("unavailable Codex and malformed answers cannot change execution verdicts", async () => {
+  const { nativeAnalysisTick } = await import("../server/native-analysis");
+  await resetAnalyses();
+  const id = await start();
+  await nativeTick("Android", dependencies([row("Target", "Failed")]));
+  let called = false;
+  await nativeAnalysisTick({
+    status: async () => ({ available: false, reason: "unavailable" }),
+    run: async () => {
+      called = true;
+      return aiAnswer("");
+    },
+  });
+  assert.equal(called, false);
+  let d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.analyses[0].state, "unavailable");
+  await request(`/api/native-runs/${id}/analyze`, { requestKey: randomUUID() });
+  await nativeAnalysisTick({
+    ...aiDeps,
+    run: async () => ({ text: "not valid JSON SECRET", usage: null }),
+  });
+  d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.analyses[0].state, "failed");
+  assert.ok(!JSON.stringify(d.analyses).includes("SECRET"));
+  assert.equal(d.verdict, "Failed");
+  assert.equal(d.state, "completed");
+});
+test("new reruns supersede AI work and prevent late publication", async () => {
+  const { nativeAnalysisTick } = await import("../server/native-analysis");
+  await resetAnalyses();
+  const id = await start();
+  await nativeTick("Android", dependencies([row("Target", "Failed")]));
+  await nativeAnalysisTick({
+    ...aiDeps,
+    run: async (prompt: string) => {
+      assert.equal(
+        (
+          await request(`/api/native-runs/${id}/rerun`, {
+            reviewed: true,
+            acceptReset: true,
+          })
+        ).statusCode,
+        200,
+      );
+      return aiAnswer(prompt);
+    },
+  });
+  const d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.state, "queued");
+  assert.equal(d.analyses[0].state, "superseded");
+  assert.equal(d.analyses[0].result, null);
+  await request(`/api/native-runs/${id}/cancel`, {});
+});
+test("analysis cancellation, stale recovery and access revocation never alter native outcomes", async () => {
+  const { nativeAnalysisTick, recoverNativeAnalyses } =
+    await import("../server/native-analysis");
+  await resetAnalyses();
+  const id = await start();
+  await nativeTick("Android", dependencies([row("Target", "Failed")]));
+  const [job] = await query("SELECT * FROM native_analyses WHERE run_id=$1", [
+    id,
+  ]);
+  await nativeAnalysisTick({
+    ...aiDeps,
+    run: async (prompt: string) => {
+      await request(`/api/native-runs/${id}/analyses/${job.id}/cancel`, {});
+      return aiAnswer(prompt);
+    },
+  });
+  assert.equal(
+    (await request(`/api/native-runs/${id}`)).json().analyses[0].state,
+    "cancelled",
+  );
+  const next = (
+    await request(`/api/native-runs/${id}/analyze`, {
+      requestKey: randomUUID(),
+    })
+  ).json();
+  await query(
+    "UPDATE native_analyses SET state='running',updated_at=now()-interval '1 minute' WHERE id=$1",
+    [next.id],
+  );
+  assert.equal((await recoverNativeAnalyses())[0].id, next.id);
+  await request(`/api/native-runs/${id}/analyze`, { requestKey: randomUUID() });
+  await query(
+    "UPDATE memberships SET role='tester' WHERE user_id='owner' AND project=$1",
+    [project],
+  );
+  let called = false;
+  try {
+    await nativeAnalysisTick({
+      ...aiDeps,
+      run: async (prompt: string) => {
+        called = true;
+        return aiAnswer(prompt);
+      },
+    });
+    assert.equal(called, false);
+  } finally {
+    await query(
+      "UPDATE memberships SET role='lead' WHERE user_id='owner' AND project=$1",
+      [project],
+    );
+  }
+  const d = (await request(`/api/native-runs/${id}`)).json();
+  assert.equal(d.state, "completed");
+  assert.equal(d.verdict, "Failed");
+});
+test("clean passing native runs do not spend AI allowance", async () => {
+  await resetAnalyses();
+  const id = await start();
+  await nativeTick("Android", dependencies([row("Target")]));
+  assert.equal(
+    (await request(`/api/native-runs/${id}`)).json().analyses.length,
+    0,
+  );
+  assert.equal(
+    (
+      await request(`/api/native-runs/${id}/analyze`, {
+        requestKey: randomUUID(),
+      })
+    ).statusCode,
+    409,
+  );
+});

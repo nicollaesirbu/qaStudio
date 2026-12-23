@@ -69,6 +69,7 @@ export async function runCodex(
   prompt: string,
   signal: AbortSignal,
   command = executable(),
+  images: string[] = [],
 ): Promise<CodexAnswer> {
   const cwd = resolve(".local/codex-chat");
   await mkdir(cwd, { recursive: true, mode: 0o700 });
@@ -103,6 +104,7 @@ export async function runCodex(
     "skill_search",
   ])
     args.push("-c", "features." + feature + "=false");
+  for (const image of images) args.push("--image", image);
   args.push("-c", "agents.enabled=false", "-");
   return new Promise((resolveAnswer, reject) => {
     const child = spawn(command, args, {
@@ -190,7 +192,7 @@ export const instructions: Record<string, string> = {
   automation:
     "Review automation requirements and supplied Passed evidence. The Test Automation panel generates tests from verified executor plans, validates them and commits on a separate branch. Direct the tester there to start jobs. Preserve every business assertion. Never claim this chat has modified files. Pull Requests and automatic merging are disabled.",
   regression:
-    "Help the QA lead interpret saved regression results. The Regression Runner panel prepares an isolated branch, runs managed web suites, monitors every five minutes and reruns Failed cases. This chat cannot start runs or publish reports; direct the lead to the panel. The Mobile / Unity panel invokes the JM3 build orchestrator and checks devices/AltTester. The separate Start mobile regression control executes a ready build on an explicitly selected device after FreshRun reset review, imports native results/evidence and reruns complete Failed fixture groups with prerequisites. Build readiness is not a test result. Distinguish infrastructure state from test verdict, and show recovered tests as rerun recoveries. Native automated failure analysis is not yet integrated. Never claim a test ran without recorded evidence.",
+    "Help the QA lead interpret saved regression results. The Regression Runner panel prepares an isolated branch, runs managed web suites, monitors every five minutes and reruns Failed cases. This chat cannot start runs or publish reports; direct the lead to the panel. The Mobile / Unity panel invokes the JM3 build orchestrator and checks devices/AltTester. The separate Start mobile regression control executes a ready build on an explicitly selected device after FreshRun reset review, imports native results/evidence and reruns complete Failed fixture groups with prerequisites. Build readiness is not a test result. Distinguish infrastructure state from test verdict, and show recovered tests as rerun recoveries. Native failure analysis runs automatically after the final rerun and can be requested with Analyze failed tests. It uses bounded saved logs, results and up to four images; videos are not inspected. Saved AI suggestions are hypotheses, never verified product defects or replacement test verdicts. Never claim a test ran without recorded evidence.",
 };
 export function promptFor(
   agent: string,

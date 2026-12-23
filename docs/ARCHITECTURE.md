@@ -220,3 +220,14 @@ flowchart LR
 The parser is the installed framework's strict NUnit TRX reader. Summary identity, discovery inventory, process/test exits and retry selection must reconcile. Results are stored before evidence copy so media/storage failure cannot erase observed Failed tests. Every attempt remains immutable after completion. Aggregate results retain history and distinguish recovered tests; an incomplete retry cannot turn an earlier failure into Passed. Infrastructure problems yield Blocked even if a partial TRX contains passing cases.
 
 Explicit TRX/Allure references and known runner logs are imported from the unique attempt directory into private UUID-named storage. Manifest-based owner/lead downloads never serve arbitrary paths or Allure HTML. Five-minute persisted observations, heartbeat checks and no-replay crash recovery are independent of UI refresh. See [Native execution](NATIVE_REGRESSION.md) for operational boundaries.
+
+
+## Native AI failure analysis (0.8)
+
+`native_analyses` is a separate durable queue and history; it never owns or updates test verdicts. Final execution transactions enqueue analysis only after the retry budget is exhausted or a native failure ends the workflow. Recovered failures remain eligible; clean passing runs do not enqueue AI work. Manual analysis uses the same queue through owner/lead-protected routes.
+
+Each row freezes the run/build identity, ordered attempts, results and evidence manifest, plus its last attempt ordinal. A partial unique index allows only one queued/running analysis per run. The native service has a separate globally serialized analysis lane, so AI latency does not occupy Android/iOS device lanes. It checks access before context preparation, before Codex and before publication, with heartbeat revocation checks in between. Reruns supersede queued/running analysis in the same transaction; final AI persistence locks the run and rechecks the revision. Old completed analysis remains explicitly versioned history.
+
+`native-analysis-input.ts` builds a bounded, redacted context from copied evidence only, not repository files. Validated PNG/JPEG files are staged in private UUID directories and passed via the installed CLI's `--image` interface. The existing tool-disabled, read-only Codex process returns only its final answer and numeric usage. Strict JSON validation requires one finding per included test and valid, related source references; model-generated paths/URLs are never used as evidence destinations. Video, missing/unsupported files and context omissions are disclosed.
+
+The UI shows hypotheses, confidence, next checks, source links, coverage and analysis history separately from execution state/verdict. Cancellation, unavailable CLI, invalid output and stale worker recovery do not change regression counts. See [the analysis contract](NATIVE_FAILURE_ANALYSIS.md) for limits and verification.
