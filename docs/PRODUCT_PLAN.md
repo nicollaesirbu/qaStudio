@@ -10,7 +10,7 @@ This document records the agreed direction. [Architecture](ARCHITECTURE.md) dist
 - Initial platform: a web UI served by the owner's Mac. Testers should not need to install a separate client on their own machines.
 - Current release: an owner-only local pilot. The API binds to loopback. Google multi-user login and remote team access are not operational yet.
 - Target: a hybrid deployment with a shared control plane and local execution workers for browsers, mobile devices, Unity builds and AltTester.
-- Product coverage: Web and Mobile/Unity. Web browser execution is implemented first; Mobile/Unity adapters remain planned.
+- Product coverage: Web and Mobile/Unity. Web browser execution is implemented first; JM3 Mobile/Unity build preparation and device checks are implemented in 0.6; native suite orchestration remains planned.
 
 ## Agent responsibilities and agreed policies
 
@@ -27,7 +27,7 @@ These are product requirements, not a claim that all four execution adapters alr
 
 The interface uses English labels, a very pale green background and a darker green navigation sidebar. Each agent has its own conversation and recent history. Users select a project and can inspect source requirements, saved cases and integration status.
 
-The target Regression Runner dashboard includes run ID, build, environment, executed/passed/failed/blocked counts and the actions **Start regression**, **Re-run failed tests** and **Analyze failed tests**. For web regression, select the environment before execution. The 0.5 managed web adapter implements these controls with server-side QA lead permission checks, isolated branch preparation, preserved attempts and monitoring. Native build/device/AltTester adapters and approved Flow publication remain pending; see [Regression Runner](REGRESSION_RUNNER.md).
+The target Regression Runner dashboard includes run ID, build, environment, executed/passed/failed/blocked counts and the actions **Start regression**, **Re-run failed tests** and **Analyze failed tests**. For web regression, select the environment before execution. The 0.5 managed web adapter implements these controls with server-side QA lead permission checks, isolated branch preparation, preserved attempts and monitoring. The 0.6 JM3 adapter adds build preparation and device/AltTester checks; native test execution/result ingestion and approved Flow publication remain pending; see [Regression Runner](REGRESSION_RUNNER.md).
 
 The current Test Executor adds target URL, environment, tested build, browser sign-in preparation, plan review, execution history, per-step evidence and a downloadable report. A review is required for every generated browser plan in this increment; configurable per-project autonomy is future work.
 

@@ -1,4 +1,4 @@
-import { Regression } from "./Regression";
+import { RegressionWorkspace } from "./RegressionWorkspace";
 import { Automation } from "./Automation";
 import { Executor } from "./Executor";
 import ReactMarkdown from "react-markdown";
@@ -602,7 +602,7 @@ function App() {
               />
             )}
             {agent === "regression" && (
-              <Regression key={project} project={project} />
+              <RegressionWorkspace key={project} project={project} />
             )}
             <section className="panel conversation">
               <div className="row">
@@ -801,7 +801,7 @@ function App() {
           </>
         )}
         <p className="bottom">
-          QA Studio 0.5 / Persistent local workspace / Flow is the reporting
+          QA Studio 0.6 / Persistent local workspace / Flow is the reporting
           destination
         </p>
       </main>

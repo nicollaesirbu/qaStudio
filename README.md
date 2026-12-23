@@ -1,6 +1,6 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.5 adds a working Regression Runner for managed web suites: isolated branch preparation, five-minute monitoring, Failed-only reruns and a results dashboard. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. Version 0.6 integrates JM3 Mobile/Unity build preparation and device/AltTester checks alongside the managed web Regression Runner. The full four-agent MVP remains in development.
 
 ## Documentation
 
@@ -9,6 +9,7 @@ An English-language local QA workspace using the approved pale green design. Ver
 - [Delivery roadmap and acceptance gates](docs/ROADMAP.md)
 - [Test Automation: configuration, validation and branches](docs/TEST_AUTOMATION.md)
 - [Regression Runner: branch preparation, monitoring and reruns](docs/REGRESSION_RUNNER.md)
+- [Mobile/Unity: JM3 builds, devices and AltTester](docs/MOBILE_UNITY.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
 The implementation is an owner-only local pilot, not the completed team MVP. See the roadmap for integration boundaries and remaining work.
@@ -17,11 +18,11 @@ The implementation is an owner-only local pilot, not the completed team MVP. See
 
 Open http://127.0.0.1:4310 and use the key in `.local/access-key.txt`. The key stays outside Git and logs.
 
-Run `npm ci`, `npm run db:migrate`, `npm run build`, then `npm run local` from this directory. The launcher starts the dedicated PostgreSQL cluster on loopback port 55432 and the API, general worker and regression service as separate processes. Logs and PID files are in `.local/`. Services survive closing the browser but do not automatically restart after reboot.
+Run `npm ci`, `npm run db:migrate`, `npm run build`, then `npm run local` from this directory. The launcher starts the dedicated PostgreSQL cluster on loopback port 55432 and the API, general worker, web regression service and mobile preparation service as separate processes. Logs and PID files are in `.local/`. Services survive closing the browser but do not automatically restart after reboot.
 
 For a fresh installation, install PostgreSQL 17 and pgvector for that version, then run `npm run setup` before migration. On this Mac pgvector was compiled for PostgreSQL 17 because its Homebrew package targeted other versions. The dedicated database uses password authentication.
 
-For development, stop the current API, set APP_ORIGIN to http://127.0.0.1:5173, run `npm run dev` and start `npm run worker` and `npm run regression-worker` separately. Restore APP_ORIGIN to port 4310 for the built application.
+For development, stop the current API, set APP_ORIGIN to http://127.0.0.1:5173, run `npm run dev` and start `npm run worker`, `npm run regression-worker` and `npm run mobile-worker` separately. Restore APP_ORIGIN to port 4310 for the built application.
 
 ## Implemented
 
@@ -49,17 +50,17 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 
 ## Remaining integrations
 
-| Capability            | Current state                                                    | Required next step                                                 |
-| --------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
-| AI chat               | Owner-only Codex CLI chat                                        | Authorized team access with user attribution and spending controls |
-| Flow Test Management  | Local drafts only                                                | Supported contract for cases, ordered steps, versions and writes   |
-| Test Executor         | Reviewed browser plans and step evidence                         | Flow Test Management sync, advanced browser flows and AltTester    |
-| Test Automation       | Passed-evidence compiler, validation and separate branches       | Native repository adapters and maintenance policies                |
-| Regression Runner     | Managed web runs, branch merge, monitoring, reruns and dashboard | Native framework/build/device adapters and approved Flow reporting |
-| Approvals and reports | Schema prepared                                                  | Version-bound approval service, Flow publication and readback      |
-| Team deployment       | Not enabled                                                      | Google client, invitations, personal connections and HTTPS         |
-| RAG at scale          | Small catalog implementation                                     | Incremental sync and the retrieval benchmark at thousands of cases |
-| Operations            | Local launcher                                                   | Resource leases, recovery, backups, retention and launchd          |
+| Capability            | Current state                                              | Required next step                                                 |
+| --------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| AI chat               | Owner-only Codex CLI chat                                  | Authorized team access with user attribution and spending controls |
+| Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
+| Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
+| Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
+| Regression Runner     | Managed web runs plus JM3 build/device preparation         | Native suite launch/results/reruns and approved Flow reporting     |
+| Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
+| Team deployment       | Not enabled                                                | Google client, invitations, personal connections and HTTPS         |
+| RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
+| Operations            | Local launcher                                             | Resource leases, recovery, backups, retention and launchd          |
 
 A blocked chat request is a connection status, not an AI answer. Browser execution records separate workflow states and evidence-backed test verdicts, including Blocked. This build executes reviewed browser cases and merges selected local revisions into isolated regression branches; it does not merge into source branches or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
 
@@ -83,7 +84,7 @@ The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegati
 
 The worker serializes requests, records running/completed/failed states, supports cancellation and enforces a three-minute timeout. Interrupted requests are never automatically replayed. Public events retain completion state, source revisions and numeric usage. Raw stderr, reasoning and tool payloads are not saved or returned. Responses use Markdown with tables and code blocks. Raw HTML and remote image rendering are disabled.
 
-Verification includes 38 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. Google multi-user login and individual team provider connections remain pending.
+Verification includes 49 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. Google multi-user login and individual team provider connections remain pending.
 
 References
 
@@ -114,4 +115,8 @@ Configure a local repository and optional GitHub remote in Test Automation, sele
 
 As QA lead, configure a compatible local managed Playwright repository, base branch (default `qaAutomation`) and merge branch (default `pre-release`). Select target URL, environment, build identifier, worker count and rerun limit, review repeated execution and test-data requirements, then start. The service creates `regression/<run-id>`, records exact input/output commits, executes tests, monitors every five minutes and reruns only Failed cases. The dashboard preserves every attempt, distinguishes Passed after rerun, and offers manual rerun, Codex analysis, cancellation and JSON reports. No Pull Requests or remote pushes are created by the runner.
 
-The current adapter supports web tests in the QA Studio managed format. Unity/AltTester, native repository adapters, build creation and device checks remain pending. The build field records the selected environment's build identifier; it does not create or independently verify that deployment. See [setup, lifecycle and limitations](docs/REGRESSION_RUNNER.md).
+The current adapter supports web tests in the QA Studio managed format. JM3 build preparation and device/AltTester checks are available in the separate Mobile / Unity panel; native suite execution and result ingestion remain pending. The build field records the selected environment's build identifier; it does not create or independently verify that deployment. See [setup, lifecycle and limitations](docs/REGRESSION_RUNNER.md).
+
+## Mobile / Unity (0.6)
+
+Open Regression Runner → Mobile / Unity and configure a dedicated `jb-match3` checkout. Check prerequisites and devices, then review and start Android + signed iOS Remote preparation. QA Studio follows the existing JM3 orchestrator, including gates, separate build clones, signing, Cloudflare verification and independent platform readiness. Cancellation, recorded-checkpoint resume and JSON reports are available. Preparation never starts device tests. See [configuration, effects and current limitations](docs/MOBILE_UNITY.md).

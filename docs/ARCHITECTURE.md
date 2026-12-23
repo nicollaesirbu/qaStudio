@@ -1,8 +1,8 @@
 # Architecture
 
-## Current implementation: local pilot 0.5
+## Current implementation: local pilot 0.6
 
-One Mac runs the web/API process, a separate general worker, a regression service and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
+One Mac runs the web/API process, a separate general worker, web regression and mobile preparation services and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,11 @@ flowchart LR
     UI --> API[Fastify API on loopback]
     API --> DB[(PostgreSQL and pgvector)]
     Worker[Node worker] --> DB
-    Regression[Regression service] --> DB
+    Regression[Web regression service] --> DB
+    Mobile[Mobile preparation service] --> DB
+    Mobile --> Bridge[Bounded JM3 bridge]
+    Bridge --> JM3[Existing JM3 orchestrator and device adapters]
+    JM3 --> Builds[Unity / Android / Xcode signing / Remote publisher]
     Regression --> Git
     Regression --> PW
     Regression --> Codex
@@ -181,3 +185,11 @@ sequenceDiagram
 ```
 
 Five-minute observations are distinct from worker liveness and UI refresh. Monitoring deadlines survive service restarts; stale active runs become Interrupted without action replay. A cancelled or incomplete workflow cannot receive a clean Passed verdict even if some test assertions passed. Failures retained from previous attempts remain visible after recovery. The UI is in `src/Regression.tsx`. See [the runner contract](REGRESSION_RUNNER.md) for adapter boundaries and operations.
+
+## Mobile preparation extension (0.6)
+
+`mobile_configs`, `mobile_jobs` and `mobile_events` retain owner/project configuration, immutable operation inputs, framework checkpoint IDs and sanitized observations. The dedicated `mobile-service.ts` has separate build/check lanes, permission rechecks, heartbeat/recovery and five-minute monitoring. The bridge emits a structured protocol over a separate pipe; raw build stdout/stderr is not a public API report. Repository-owned logs and receipts remain in the configured checkout.
+
+`jm3-bridge.ts` imports the installed checkout's preparation APIs and retains their gates, leases and publication logic. It uses an observational checkpoint callback and per-platform progress, without replacing validation or build implementations. `mobile-devices.ts` reuses physical-device discovery and makes only scoped AltTester inventory/temporary scene queries. `mobile-runtime.ts` validates ignored runtime/WDA settings before exposing handoff commands. `RegressionWorkspace.tsx` switches between web execution and `MobileRegression.tsx` readiness views. No native test outcomes are fabricated from build readiness.
+
+The native preparation switches the explicitly configured dedicated checkout's current branch; it does not reuse the web worktree adapter. The external framework is trusted executable code, not an OS sandbox. Existing signed credentials remain machine-local. See [the complete integration contract and limits](MOBILE_UNITY.md).

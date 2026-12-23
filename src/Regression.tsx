@@ -113,7 +113,8 @@ export function Regression({ project }: { project: string }) {
           The runner creates regression/&lt;run-id&gt; from the selected base
           and merges the optional source branch into that isolated worktree.
           Local source branches remain unchanged. Use a compatible QA Studio
-          automation repository; native mobile/Unity adapters remain pending.
+          automation repository. Use the Mobile / Unity panel for JM3
+          preparations.
         </p>
         <form
           className="case-form"

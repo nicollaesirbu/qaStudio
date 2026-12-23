@@ -50,3 +50,15 @@ CREATE TABLE IF NOT EXISTS regression_attempts(
 );
 CREATE TABLE IF NOT EXISTS regression_events(id bigserial PRIMARY KEY,run_id uuid REFERENCES regression_runs(id),kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS regression_queue ON regression_runs(state,created_at);
+CREATE TABLE IF NOT EXISTS mobile_configs(
+ user_id text REFERENCES users(id),project text NOT NULL,config jsonb NOT NULL,PRIMARY KEY(user_id,project)
+);
+CREATE TABLE IF NOT EXISTS mobile_jobs(
+ id uuid PRIMARY KEY,user_id text REFERENCES users(id),project text NOT NULL,request_key uuid NOT NULL,
+ config jsonb NOT NULL,request jsonb NOT NULL,action text NOT NULL,state text NOT NULL DEFAULT 'queued',
+ branch text NOT NULL,preparation_id text,bridge_pid integer,report jsonb NOT NULL DEFAULT '{}',reason text,
+ last_monitor_at timestamptz,next_monitor_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(user_id,request_key)
+);
+CREATE TABLE IF NOT EXISTS mobile_events(id bigserial PRIMARY KEY,job_id uuid REFERENCES mobile_jobs(id),kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS mobile_queue ON mobile_jobs(state,created_at);

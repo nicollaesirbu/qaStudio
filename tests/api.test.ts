@@ -38,7 +38,13 @@ after(async () => {
     "DELETE FROM regression_attempts WHERE run_id IN (SELECT id FROM regression_runs WHERE user_id=ANY($1))",
     [ids],
   );
+  await query(
+    "DELETE FROM mobile_events WHERE job_id IN (SELECT id FROM mobile_jobs WHERE user_id=ANY($1))",
+    [ids],
+  );
   for (const table of [
+    "mobile_jobs",
+    "mobile_configs",
     "regression_runs",
     "regression_configs",
     "automation_jobs",
@@ -542,6 +548,77 @@ test("regression reports retain a blocked runner verdict and remain owner scoped
       (
         await app.inject({
           url: "/api/regressions/" + run + "/report",
+          headers: { ...headers, cookie: "session=" + sid2 },
+        })
+      ).statusCode,
+      404,
+    );
+  } finally {
+    await query("UPDATE memberships SET role='tester' WHERE user_id=ANY($1)", [
+      [id, other],
+    ]);
+  }
+});
+
+test("mobile tooling is lead-only, owner-only for mutations, and reports remain private", async () => {
+  assert.equal(
+    (await app.inject({ url: "/api/projects/FL/mobile-config", headers }))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/mobile-jobs",
+        headers,
+        payload: {
+          action: "prepare",
+          requestKey: randomUUID(),
+          reviewed: true,
+        },
+      })
+    ).statusCode,
+    403,
+  );
+  await query("UPDATE memberships SET role='lead' WHERE user_id=ANY($1)", [
+    [id, other],
+  ]);
+  try {
+    assert.equal(
+      (await app.inject({ url: "/api/projects/FL/mobile-config", headers }))
+        .statusCode,
+      200,
+    );
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/projects/FL/mobile-jobs",
+          headers,
+          payload: { action: "devices", requestKey: randomUUID() },
+        })
+      ).statusCode,
+      403,
+    );
+    const job = randomUUID();
+    await query(
+      "INSERT INTO mobile_jobs(id,user_id,project,request_key,config,request,action,branch,state) VALUES($1,$2,'FL',$3,'{}','{}','preflight','fixture','blocked')",
+      [job, id, randomUUID()],
+    );
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/mobile-jobs/" + job + "/report",
+          headers,
+        })
+      ).statusCode,
+      200,
+    );
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/mobile-jobs/" + job + "/report",
           headers: { ...headers, cookie: "session=" + sid2 },
         })
       ).statusCode,

@@ -89,3 +89,11 @@ Delivered the lead-only managed web Regression Runner on `main`, after merging `
 Validation: 38 automated tests, TypeScript/Vite build and dependency audit; a synthetic live UI regression with three cases verified two automatic rerun selections followed by one manual rerun selection, exact visit counts, real Codex analysis, report access and reload persistence. Monitoring was verified by exercising a due persisted deadline and checking its next 300-second interval, not by claiming a five-minute wall-clock soak.
 
 Next: native repository/build/Unity/AltTester adapters and resource leases, followed by approved Flow publication and team rollout. The web increment is not certification of a product regression or completion of the full mobile MVP. See [Regression Runner](REGRESSION_RUNNER.md).
+
+## Increment 0.6
+
+Integrated the real JM3 `qaAutomation` preparation APIs without modifying game sources. Delivered configurable native checkout preparation, Android/signed-iOS build orchestration, framework gates and Remote publication, independent platform metadata, checkpoint resume, cancellation, durable monitoring, physical device discovery and exact-session AltTester probes. The UI exposes these through a separate Mobile / Unity panel.
+
+Validation: 49 automated checks and successful TypeScript/Vite build. Real framework preflight passed 27 checks with verified workstation configuration. Live hardware inspection found a USB iPhone, no ready Android device and an AltTester server with no registered game; these results remained correctly distinguished in the dashboard. No new player build or native device test was run for this implementation verification. Synthetic process/build-state tests are not signed-build acceptance evidence.
+
+Next: execute the prepared mobile regression from QA Studio under the framework's device/platform leases, ingest native per-case evidence, and implement dependency-aware reruns that preserve FreshRun/ordered-fixture semantics. Do not reuse web file/line reruns for native sequential-progression fixtures. Approved Flow reporting and team deployment remain separate milestones. See [Mobile / Unity](MOBILE_UNITY.md).

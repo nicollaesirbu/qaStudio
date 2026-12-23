@@ -39,7 +39,7 @@ npm run build
 npm run local
 ```
 
-Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. The launcher starts the database, API, general worker and regression service when necessary. Migration is idempotent but is not a numbered production migration framework. The current seed creates the configured owner plus the pilot projects `FL` and `JM3`; changing `.env` later does not rewrite an existing owner row.
+Open `http://127.0.0.1:4310` and enter the value from `.local/access-key.txt`. The launcher starts the database, API, general worker, web regression service and mobile preparation service when necessary. Migration is idempotent but is not a numbered production migration framework. The current seed creates the configured owner plus the pilot projects `FL` and `JM3`; changing `.env` later does not rewrite an existing owner row.
 
 ## Daily use
 
@@ -70,7 +70,7 @@ Current browser plans are based on the initial page DOM. They are not an unrestr
 
 Before stopping a service, check that its PID still belongs to this checkout's expected Node process. Send SIGTERM to that process; the worker cancels active work during orderly shutdown. Do not delete `.local` to restart: it contains the database and evidence. Run `npm run local` to restart services. Automatic restart after reboot and backup/restore automation are not implemented.
 
-For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker` and `npm run regression-worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
+For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker`, `npm run regression-worker` and `npm run mobile-worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
 
 ## Validation
 
@@ -104,4 +104,10 @@ Commit source, lockfiles, tests and documentation. Keep generated configuration,
 
 The launcher manages the regression service separately from chat/browser execution. The service claims one regression at a time, while each attempt supports one to four Playwright workers. Stop or cancel runs before maintenance. After an unexpected stop, the next service marks stale active runs Interrupted after the 30-second heartbeat window; it does not replay them. Start a new run after reviewing partial observations. Worktrees and reports remain local for diagnosis; automatic retention is pending. Keep source repositories trusted and maintain their local branches explicitly: the runner does not fetch, push, create PRs or move source branches.
 
-Current validation is 38 passing automated tests plus live synthetic UI verification of initial execution, automatic/manual reruns, Codex analysis and persistent dashboard reports. That fixture is separate from real product environments and its temporary records were cleaned up. Five-minute monitoring is covered by a due-deadline database test.
+Current validation is 49 passing automated tests plus live synthetic UI verification of initial execution, automatic/manual reruns, Codex analysis and persistent dashboard reports. That fixture is separate from real product environments and its temporary records were cleaned up. Five-minute monitoring is covered by a due-deadline database test.
+
+## Mobile preparation operations (0.6)
+
+The launcher manages `.local/mobile.pid` and `.local/mobile.log`; use `npm run mobile-worker` only when the managed process is stopped. Native Node 24, .NET, Unity, Android modules, Xcode and CocoaPods are framework prerequisites. Configure a dedicated checkout in the Mobile / Unity panel and follow [the mobile guide](MOBILE_UNITY.md). Prerequisite checks never build or publish. The reviewed preparation action changes the configured checkout's active branch, builds both platforms and performs the framework's scoped Remote publication. Native logs, receipts and checkpoints live under that checkout's ignored `JM3Autotests/.codex-build/regression-preparation/`.
+
+Stop the mobile service before running tests that seed worker queues in the same database; use a separate database in CI. Resume is explicit, bound to the saved configuration/checkpoint, and never removes framework leases. Device checks do not start the game or install WDA. Mobile preparation has been live-checked at the toolchain/device-inspection level; a real new Android/signed-iOS build and native regression have not been certified by the QA Studio integration tests.
