@@ -1,6 +1,6 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.8 adds automatic and manual AI analysis of native regression failures using saved results, logs and screenshots. Prepared Mobile/Unity execution and the web Regression Runner remain available. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. Version 0.9 opens on an expandable overview of imported stories with a separate conversation for each testing stage. The full four-agent MVP remains in development.
 
 ## Documentation
 
@@ -25,6 +25,16 @@ Run `npm ci`, `npm run db:migrate`, `npm run build`, then `npm run local` from t
 For a fresh installation, install PostgreSQL 17 and pgvector for that version, then run `npm run setup` before migration. On this Mac pgvector was compiled for PostgreSQL 17 because its Homebrew package targeted other versions. The dedicated database uses password authentication.
 
 For development, stop the current API, set APP_ORIGIN to http://127.0.0.1:5173, run `npm run dev` and start `npm run worker`, `npm run regression-worker` `npm run mobile-worker` and `npm run native-worker` separately. Restore APP_ORIGIN to port 4310 for the built application.
+
+## User stories
+
+Choose a project and use **Add story** to import an issue from Flow. Each row shows your saved work in that project. Search by ID or title, filter by progress or sort by activity, issues, coverage or title. The summary always describes the whole project.
+
+- Click a story ID to expand its active chat or start with Test Analysis. Click a stage to focus its own chat. Click again or press Escape to collapse. Unsent drafts stay in memory across stories, projects and stages until refresh or sign-out.
+- Click a case title to inspect saved steps, data and expected results. **Needs clarification** is a manual local flag per case. **New draft** opens the case editor with the story selected.
+- Test Executor counts the latest recorded outcome for each case with matching functional steps. Its details start with failed and blocked cases when present. Automation coverage counts cases with a passing validation and a saved commit for those steps.
+- **Needs attention** includes stories with failed, blocked or flagged cases. **Complete** requires at least one case, all passed, all covered and no outstanding flags. Other stories appear under **In progress**.
+- Enter sends a message and Shift+Enter adds a line. The chat provides advice. Execution, validation and Git operations remain explicit actions in the agent tools. QA leads can open **Regression Runner** under the project selector.
 
 ## Implemented
 

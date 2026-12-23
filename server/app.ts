@@ -1,3 +1,4 @@
+import { storyRoutes } from "./story-board";
 import { nativeRoutes } from "./native-routes";
 import { mobileRoutes } from "./mobile-routes";
 import { regressionRoutes } from "./regression-routes";
@@ -14,6 +15,7 @@ import { z } from "zod";
 import { db, query } from "./db";
 import {
   agents,
+  storyKey,
   runInput,
   caseInput,
   functionalHash,
@@ -196,20 +198,31 @@ export async function buildApp() {
       },
     ],
   }));
+  storyRoutes(app, membership);
   app.get("/api/projects/:project/messages", async (req: any) => {
     await membership(req, req.params.project);
     const agent = z.enum(agents).parse(req.query.agent);
     if (agent === "regression") await membership(req, req.params.project, true);
     return query(
-      "SELECT * FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 ORDER BY id DESC LIMIT 100",
-      [req.actor.id, req.params.project, agent],
+      "SELECT * FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 AND story_id IS NOT DISTINCT FROM $4::text ORDER BY id DESC LIMIT 100",
+      [
+        req.actor.id,
+        req.params.project,
+        agent,
+        storyKey.optional().parse(req.query.storyId) ?? null,
+      ],
     ).then((r) => r.reverse());
   });
   app.get("/api/projects/:project/runs", async (req: any) => {
     const m = await membership(req, req.params.project);
     return query(
-      "SELECT * FROM runs WHERE project=$1 AND user_id=$2 AND ($3='lead' OR agent<>'regression') ORDER BY created_at DESC LIMIT 100",
-      [req.params.project, req.actor.id, m.role],
+      "SELECT * FROM runs WHERE project=$1 AND user_id=$2 AND ($3='lead' OR agent<>'regression') AND request->>'storyId' IS NOT DISTINCT FROM $4::text ORDER BY created_at DESC LIMIT 100",
+      [
+        req.params.project,
+        req.actor.id,
+        m.role,
+        storyKey.optional().parse(req.query.storyId) ?? null,
+      ],
     );
   });
   app.post("/api/projects/:project/runs", async (req: any, reply) => {
@@ -217,6 +230,20 @@ export async function buildApp() {
       input = runInput.parse(req.body);
     if (!mayRun(m.role, input.agent))
       reject(403, "Only QA leads can start a regression");
+    if (input.storyId) {
+      if (
+        input.agent === "regression" ||
+        input.sourceIds.some((id) => id !== input.storyId)
+      )
+        reject(400, "Choose one story and a testing stage.");
+      const [known] = await query(
+        "SELECT 1 FROM sources WHERE user_id=$1 AND project=$2 AND id=$3",
+        [req.actor.id, req.params.project, input.storyId],
+      );
+      if (!known)
+        reject(404, "Import this story in the selected project first.");
+      input.sourceIds = [input.storyId];
+    }
     const c = await db.connect();
     try {
       await c.query("BEGIN");
@@ -235,8 +262,14 @@ export async function buildApp() {
       );
       if (r) {
         await c.query(
-          "INSERT INTO messages(user_id,project,agent,role,body) VALUES($1,$2,$3,'user',$4)",
-          [req.actor.id, req.params.project, input.agent, input.message],
+          "INSERT INTO messages(user_id,project,agent,role,body,story_id) VALUES($1,$2,$3,'user',$4,$5)",
+          [
+            req.actor.id,
+            req.params.project,
+            input.agent,
+            input.message,
+            input.storyId ?? null,
+          ],
         );
         await c.query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
           r.id,
@@ -264,6 +297,7 @@ export async function buildApp() {
         // JSONB key order is canonicalized by PostgreSQL, compare values independently.
         if (
           previous.project !== req.params.project ||
+          previous.request.storyId !== input.storyId ||
           Object.keys(input).some(
             (k) =>
               JSON.stringify(previous.request[k]) !==

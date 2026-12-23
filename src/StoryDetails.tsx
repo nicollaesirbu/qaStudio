@@ -1,0 +1,433 @@
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icons";
+import { api, names } from "./workspace";
+import type { CaseInfo, Props, Story, Stage } from "./StoryBoard";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+type DetailProps = Props & {
+  story: Story;
+  stage: Stage;
+  refresh: () => Promise<void>;
+  close: () => void;
+};
+function status(c: CaseInfo, s: Stage) {
+  if (s === "analysis")
+    return c.needsClarification ? "Needs clarification" : "Ready";
+  if (s === "executor") return c.verdict || "Not run";
+  return c.automated
+    ? "Automated"
+    : c.automationState?.replaceAll("_", " ") || "Not covered";
+}
+function concern(c: CaseInfo, s: Stage) {
+  return s === "analysis"
+    ? c.needsClarification
+    : s === "executor"
+      ? c.verdict === "Failed" || c.verdict === "Blocked"
+      : !c.automated;
+}
+type Step = { action: string; data: string; expected: string };
+function CaseSteps({ path, revision }: { path: string; revision: number }) {
+  const [steps, setSteps] = useState<Step[]>(),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    api(path)
+      .then((result) => {
+        if (!current) return;
+        if (result.revision !== revision)
+          setError("This case has changed. Reopen the latest version.");
+        else setSteps(result.steps);
+      })
+      .catch((e) => {
+        if (current) setError(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [path, revision]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!steps) return <small>Loading steps…</small>;
+  if (!steps.length) return <small>No saved steps.</small>;
+  return (
+    <ol className="caseSteps">
+      {steps.map((step, i) => (
+        <li key={i}>
+          <strong>{step.action}</strong>
+          {step.data && (
+            <div>
+              <b>Data</b> {step.data}
+            </div>
+          )}
+          <div>
+            <b>Expected</b> {step.expected}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+export function StoryDetails({
+  story,
+  stage,
+  project,
+  drafts,
+  refresh,
+  close,
+  codex,
+  provider,
+  setProvider,
+  openAgent,
+  newCase,
+}: DetailProps) {
+  const key = project + "/" + story.id + "/" + stage,
+    base = "/projects/" + project,
+    scope = "?storyId=" + encodeURIComponent(story.id);
+  const [draft, setDraft] = useState(drafts.get(key) || ""),
+    [messages, setMessages] = useState<any[]>([]),
+    [runs, setRuns] = useState<any[]>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [loadError, setLoadError] = useState(""),
+    [only, setOnly] = useState(
+      stage === "executor" && story.cases.some((c) => concern(c, stage)),
+    );
+  const [expanded, setExpanded] = useState<string>();
+  const sequence = useRef(0),
+    box = useRef<HTMLDivElement>(null),
+    composer = useRef<HTMLTextAreaElement>(null);
+  const outstanding = runs.filter(
+    (r) => r.agent === stage && ["running", "queued"].includes(r.state),
+  );
+  const issues = story.cases.filter((c) => concern(c, stage));
+  async function update() {
+    const id = ++sequence.current;
+    try {
+      const [ms, rs] = await Promise.all([
+        api(base + "/messages" + scope + "&agent=" + stage),
+        api(base + "/runs" + scope),
+      ]);
+      if (id === sequence.current) {
+        setMessages(ms);
+        setRuns(rs);
+        setLoadError("");
+      }
+    } catch (e: any) {
+      if (id === sequence.current) setLoadError(e.message);
+    }
+  }
+  useEffect(() => {
+    void update();
+    const timer = setInterval(update, 3500);
+    composer.current?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      composer.current?.closest(".focus")?.scrollIntoView({ block: "nearest" });
+      composer.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => {
+      clearInterval(timer);
+      sequence.current++;
+      cancelAnimationFrame(frame);
+    };
+  }, [key]);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [messages.at(-1)?.id]);
+  async function act(fn: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function send() {
+    if (!draft.trim() || busy || outstanding.length) return;
+    void act(async () => {
+      await api(base + "/runs", {
+        storyId: story.id,
+        agent: stage,
+        message: draft,
+        provider,
+        platforms: project === "JM3" ? ["android", "ios"] : ["web"],
+        requestKey: crypto.randomUUID(),
+      });
+      if (drafts.get(key) === draft) drafts.delete(key);
+      setDraft("");
+      await Promise.all([update(), refresh()]);
+    });
+  }
+  const showIssues = only && !!issues.length;
+  return (
+    <div className="focus" id={"details-" + story.id}>
+      <section>
+        <div className="between">
+          <h3>
+            <Icon
+              name={
+                stage === "analysis"
+                  ? "analysis"
+                  : stage === "executor"
+                    ? "exec"
+                    : "auto"
+              }
+            />
+            {names[stage]}
+          </h3>
+          <button
+            className="link"
+            onClick={() =>
+              stage === "analysis" ? newCase(story.id) : openAgent(stage)
+            }
+          >
+            {stage === "analysis" ? "New draft" : "Open " + names[stage]}
+            <Icon name={stage === "analysis" ? "plus" : "out"} size={14} />
+          </button>
+        </div>
+        <div className="tabs">
+          <button
+            className={!showIssues ? "active" : ""}
+            onClick={() => setOnly(false)}
+          >
+            All tests ({story.cases.length})
+          </button>
+          <button
+            disabled={!issues.length}
+            className={showIssues ? "active" : ""}
+            onClick={() => setOnly(true)}
+          >
+            {stage === "executor"
+              ? "Failed & blocked"
+              : stage === "analysis"
+                ? "Needs clarification"
+                : "Uncovered"}{" "}
+            ({issues.length})
+          </button>
+        </div>
+        <div className="tcList">
+          {(showIssues ? issues : story.cases).map((c) => {
+            const label = status(c, stage),
+              flagged = concern(c, stage);
+            const isOpen = expanded === c.id;
+            return (
+              <div key={c.id} className="testInfo">
+                <div className="tc">
+                  <button
+                    className="testTitle"
+                    aria-expanded={isOpen}
+                    onClick={() => setExpanded(isOpen ? undefined : c.id)}
+                  >
+                    <Icon name={isOpen ? "down" : "right"} size={13} />
+                    <span>
+                      <strong>{c.title}</strong>
+                      <small>
+                        v{c.revision}
+                        {stage === "executor" && c.build
+                          ? " · " + c.environment + " · " + c.build
+                          : ""}
+                      </small>
+                    </span>
+                  </button>
+                  {stage === "analysis" ? (
+                    <label className="flag">
+                      <input
+                        type="checkbox"
+                        checked={c.needsClarification}
+                        disabled={busy}
+                        onChange={(e) => {
+                          const needsClarification = e.target.checked;
+                          void act(async () => {
+                            await api(
+                              base + "/cases/" + c.id + "/clarification",
+                              { revision: c.revision, needsClarification },
+                              "PATCH",
+                            );
+                            await refresh();
+                          });
+                        }}
+                      />
+                      Needs clarification
+                    </label>
+                  ) : (
+                    <span
+                      className={
+                        "status " +
+                        (label === "Failed"
+                          ? "bad"
+                          : flagged
+                            ? "warning"
+                            : label === "Not run"
+                              ? "idle"
+                              : "ok")
+                      }
+                    >
+                      {label}
+                    </span>
+                  )}
+                </div>
+                {isOpen && (
+                  <CaseSteps
+                    key={c.revision}
+                    path={base + "/cases/" + c.id + "/steps"}
+                    revision={c.revision}
+                  />
+                )}
+              </div>
+            );
+          })}
+          {!story.cases.length && (
+            <p className="sub">
+              No saved test cases for {story.id}.{" "}
+              {stage === "analysis"
+                ? "Ask the agent to propose scenarios, then save each case as a draft."
+                : "Start with a test case in Test Analysis."}
+            </p>
+          )}
+        </div>
+        {stage === "automation" && (
+          <p className="sub">
+            Coverage counts validated, committed tests for the current case
+            version.
+          </p>
+        )}
+      </section>
+      <section>
+        <div className="between">
+          <div className="agentHead">
+            <span className="spark">
+              <Icon name="spark" size={18} />
+            </span>
+            {names[stage]} agent
+          </div>
+          <button
+            className="smallIcon"
+            aria-label="Collapse story"
+            onClick={close}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <div ref={box} className="exchange" aria-live="polite">
+          {messages.length ? (
+            messages.map((m) => (
+              <div key={m.id} className={"bubble " + m.role}>
+                <small>
+                  {m.role === "user"
+                    ? "You"
+                    : m.role === "assistant"
+                      ? "Codex"
+                      : "Status"}
+                </small>
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    img: ({ alt }) => <span>{alt}</span>,
+                    a: ({ children, href }) => (
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {children}
+                      </a>
+                    ),
+                  }}
+                >
+                  {m.body}
+                </ReactMarkdown>
+              </div>
+            ))
+          ) : (
+            <p>
+              Ask about {story.id}. The agent receives this story from Flow, its
+              saved test results and this stage’s recent messages.
+            </p>
+          )}
+        </div>
+        {outstanding.map((r) => (
+          <div className="between" key={r.id}>
+            <small role="status">Request {r.state}</small>
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await api("/runs/" + r.id + "/cancel", {});
+                  await Promise.all([update(), refresh()]);
+                })
+              }
+            >
+              Cancel request
+            </button>
+          </div>
+        ))}
+        {!outstanding.length &&
+          ["cancelled", "interrupted"].includes(
+            runs.find((r) => r.agent === stage)?.state,
+          ) && (
+            <small>
+              Last request {runs.find((r) => r.agent === stage).state}
+            </small>
+          )}
+        {(error || loadError) && <div role="alert">{error || loadError}</div>}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <div className="compose">
+            <textarea
+              ref={composer}
+              rows={2}
+              maxLength={8000}
+              disabled={busy}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                drafts.set(key, e.target.value);
+              }}
+              aria-label={"Ask " + names[stage] + " about " + story.id}
+              placeholder={"Ask about " + story.id + "…"}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  !e.shiftKey
+                ) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            <button
+              className="primary"
+              aria-label="Send message"
+              disabled={busy || !draft.trim() || !!outstanding.length}
+            >
+              <Icon name="send" size={17} />
+            </button>
+          </div>
+          <div className="between chatBottom">
+            <select
+              aria-label="AI provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+            >
+              <option value="auto">
+                {codex ? "Auto / Codex CLI" : "Auto / offline"}
+              </option>
+              <option value="codex" disabled={!codex}>
+                Codex CLI
+              </option>
+            </select>
+            <small>
+              {codex
+                ? "Shift + Enter for a new line"
+                : "Connect Codex to receive replies"}
+            </small>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

@@ -121,6 +121,12 @@ Codex chat runs with user configuration ignored, read-only sandboxing and shell,
 
 Browser authentication is separate from QA Studio authentication. Saved target-site sessions are private local files scoped to owner/project/origin. They are copied into fresh browser contexts, never sent to the model or served as evidence. The application does not provide its own encryption-at-rest layer. Retention, encrypted backups, a restricted database runtime role and stronger multi-user isolation are rollout requirements.
 
+## Story overview and conversations
+
+`src/StoryBoard.tsx` refreshes the selected project's rows every five seconds. `server/story-board.ts` joins the signed-in user's imported sources to their local cases. It selects one current execution verdict per case, falling back to a matching attempt, and aggregates validated commits by functional hash. The overview excludes steps and evidence files. Opening a case loads its steps on demand with a revision check. Clarification flags are local annotations and do not invalidate existing results.
+
+`src/StoryDetails.tsx` opens one stage at a time. The API binds a story request to one owned source, records the user's message with the job and returns queued or running chat status to the board. The worker verifies the Flow source again before invoking Codex. It uses bounded local case summaries, stage observations and conversation history for that user, project, story and agent. Worker responses and connection blockers retain the same story ID. A null story ID preserves the separate general conversation for each agent.
+
 ## Retrieval: current behavior and target design
 
 Current retrieval embeds imported issue content with `Xenova/multilingual-e5-small`. Searches reread the owner's imported source candidates through Flow before updating vectors and ranking a small result set. Browser planning currently uses the chosen saved case and initial DOM, not an automatic RAG search. Chat receives recent conversation, explicitly selected/read Flow sources and, for Test Executor, bounded recent execution observations.

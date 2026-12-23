@@ -630,3 +630,146 @@ test("mobile tooling is lead-only, owner-only for mutations, and reports remain 
     ]);
   }
 });
+
+test("story overview counts a case once and excludes outdated results and coverage", async () => {
+  const caseId = randomUUID(),
+    key = "FL-2801";
+  await query(
+    "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES($1,'FL',$2,'Record payments','Details','v1')",
+    [key, id],
+  );
+  await query(
+    "INSERT INTO cases(id,user_id,project,source_id,title,functional_hash,steps) VALUES($1,$2,'FL',$3,'New card','current','[]')",
+    [caseId, id, key],
+  );
+  for (const [age, verdict] of [
+    [5, "Failed"],
+    [1, "Passed"],
+  ]) {
+    await query(
+      `INSERT INTO browser_executions(id,user_id,project,case_id,snapshot,target,environment,build,state,verdict,request_key,created_at)
+   VALUES($1,$2,'FL',$3,'{"functional_hash":"current"}','https://example.test','Dev','v2','completed',$4,$5,now()-$6*interval '1 minute')`,
+      [randomUUID(), id, caseId, verdict, randomUUID(), age],
+    );
+  }
+  const board = async (cookie = headers.cookie) => {
+    const res = await app.inject({
+      url: "/api/projects/FL/stories",
+      headers: { cookie },
+    });
+    assert.equal(res.statusCode, 200);
+    return res.json().find((r: any) => r.id === key);
+  };
+  assert.equal(await board("session=" + sid2), undefined);
+  const stepsUrl = "/api/projects/FL/cases/" + caseId + "/steps";
+  assert.deepEqual((await app.inject({ url: stepsUrl, headers })).json(), {
+    revision: 1,
+    steps: [],
+  });
+  assert.equal(
+    (
+      await app.inject({
+        url: stepsUrl,
+        headers: { cookie: "session=" + sid2 },
+      })
+    ).statusCode,
+    404,
+  );
+  const job = async (sha: string | null, validation: string) =>
+    query(
+      `INSERT INTO automation_jobs(id,user_id,project,case_id,category,state,request_key,snapshot,commit_sha,validation)
+ VALUES($1,$2,'FL',$3,'payments','committed',$4,'{"execution":{"snapshot":{"functional_hash":"current"}}}',$5,$6)`,
+      [randomUUID(), id, caseId, randomUUID(), sha, { status: validation }],
+    );
+  await job(null, "Passed");
+  await job("abc", "Failed");
+  assert.equal((await board()).cases[0].automated, false);
+  await job("def", "Passed");
+  await job("ghi", "Passed");
+  const row = await board();
+  assert.equal(row.cases.length, 1);
+  assert.equal(row.cases[0].verdict, "Passed");
+  assert.equal(row.cases[0].automated, true);
+  const mark = async (revision: number, value: boolean, token = sid) =>
+    app.inject({
+      method: "PATCH",
+      url: "/api/projects/FL/cases/" + caseId + "/clarification",
+      headers: { origin, cookie: "session=" + token },
+      payload: { revision, needsClarification: value },
+    });
+  assert.equal((await mark(1, true, sid2)).statusCode, 409);
+  assert.equal((await mark(2, true)).statusCode, 409);
+  assert.equal((await mark(1, true)).statusCode, 200);
+  assert.equal((await board()).cases[0].needsClarification, true);
+  assert.equal((await mark(1, false)).statusCode, 200);
+  await query("UPDATE cases SET functional_hash='changed' WHERE id=$1", [
+    caseId,
+  ]);
+  const changed = (await board()).cases[0];
+  assert.equal(changed.verdict, null);
+  assert.equal(changed.automated, false);
+  assert.equal(changed.needsClarification, false);
+});
+test("inline chat binds the source and isolates story, stage, owner and general chat", async () => {
+  const storyId = "FL-2802",
+    requestKey = randomUUID();
+  await query(
+    "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES($1,'FL',$2,'Second story','details','v1')",
+    [storyId, id],
+  );
+  const send = (payload: object, token = sid) =>
+    app.inject({
+      method: "POST",
+      url: "/api/projects/FL/runs",
+      headers: { origin, cookie: "session=" + token },
+      payload: {
+        agent: "executor",
+        message: "Check the story",
+        storyId,
+        requestKey,
+        ...payload,
+      },
+    });
+  assert.equal((await send({}, sid2)).statusCode, 404);
+  assert.equal((await send({ sourceIds: ["FL-2801"] })).statusCode, 400);
+  const sent = await send({});
+  assert.equal(sent.statusCode, 201);
+  const board = await app.inject({ url: "/api/projects/FL/stories", headers });
+  const active = board.json().find((story: any) => story.id === storyId).active;
+  assert.deepEqual(active, [
+    { story_id: storyId, agent: "executor", state: "queued" },
+  ]);
+  assert.equal(
+    (await send({ storyId: undefined, sourceIds: [storyId] })).statusCode,
+    409,
+  );
+  await tick();
+  const read = async (path: string, token = sid) => {
+    const r = await app.inject({
+      url: "/api/projects/FL/" + path,
+      headers: { cookie: "session=" + token },
+    });
+    assert.equal(r.statusCode, 200);
+    return r.json();
+  };
+  const [run] = await read("runs?storyId=" + storyId);
+  assert.deepEqual(run.request.sourceIds, [storyId]);
+  assert.equal(run.state, "blocked");
+  assert.ok(!(await read("runs")).some((r: any) => r.id === run.id));
+  const history = "messages?agent=executor&storyId=" + storyId;
+  assert.deepEqual(
+    (await read(history)).map((m: any) => m.role),
+    ["user", "system"],
+  );
+  assert.deepEqual(await read(history, sid2), []);
+  assert.deepEqual(
+    await read("messages?agent=analysis&storyId=" + storyId),
+    [],
+  );
+  assert.deepEqual(await read("messages?agent=executor&storyId=FL-2801"), []);
+  assert.ok(
+    !(await read("messages?agent=executor")).some(
+      (m: any) => m.body === "Check the story",
+    ),
+  );
+});

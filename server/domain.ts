@@ -6,8 +6,13 @@ export const agents = [
   "automation",
   "regression",
 ] as const;
+export const storyKey = z
+  .string()
+  .max(60)
+  .regex(/^[A-Z][A-Z0-9]*-\d+$/);
 export const runInput = z.object({
   agent: z.enum(agents),
+  storyId: storyKey.optional(),
   sourceIds: z
     .array(z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/))
     .max(3)

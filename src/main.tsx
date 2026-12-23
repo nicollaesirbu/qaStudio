@@ -6,28 +6,10 @@ import remarkGfm from "remark-gfm";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
-type Agent = "analysis" | "executor" | "automation" | "regression";
-const names: Record<Agent, string> = {
-  analysis: "Test Analysis",
-  executor: "Test Executor",
-  automation: "Test Automation",
-  regression: "Regression Runner",
-};
-async function api(path: string, body?: unknown, method = "POST") {
-  const r = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : method,
-    credentials: "same-origin",
-    ...(body === undefined
-      ? {}
-      : {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-  });
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error || "Request failed");
-  return data;
-}
+import { api, names, type Agent } from "./workspace";
+import { Icon, Brand } from "./Icons";
+import { StoryBoard } from "./StoryBoard";
+import "./stories.css";
 function App() {
   const [me, setMe] = useState<any>(null),
     [config, setConfig] = useState<any>(),
@@ -36,7 +18,7 @@ function App() {
     [codex, setCodex] = useState<any>({ available: false }),
     [project, setProject] = useState("FL"),
     [agent, setAgent] = useState<Agent>("analysis"),
-    [tab, setTab] = useState("workspace");
+    [tab, setTab] = useState("stories");
   const [messages, setMessages] = useState<any[]>([]),
     [runs, setRuns] = useState<any[]>([]),
     [sources, setSources] = useState<any[]>([]),
@@ -58,16 +40,25 @@ function App() {
     [sourceId, setSourceId] = useState(""),
     [steps, setSteps] = useState([{ action: "", data: "", expected: "" }]);
   const view = useRef("");
-  view.current = project + "/" + agent;
+  const storyDrafts = useRef(new Map<string, string>());
+  view.current = project + "/" + agent + "/" + tab;
   const lead =
     me?.projects.find((p: any) => p.project === project)?.role === "lead";
   async function reload() {
     const m = await api("/me");
+    if (
+      m.projects.length &&
+      !m.projects.some((p: any) => p.project === project)
+    ) {
+      setProject(m.projects[0].project);
+      setPlatform(m.projects[0].project === "JM3" ? "both" : "web");
+    }
     setMe(m);
     return m;
   }
   async function refresh() {
-    const scope = project + "/" + agent;
+    if (tab === "stories" || tab === "integrations") return;
+    const scope = project + "/" + agent + "/" + tab;
     const [ms, rs, ss, cs] = await Promise.all([
       api("/projects/" + project + "/messages?agent=" + agent),
       api("/projects/" + project + "/runs"),
@@ -106,15 +97,27 @@ function App() {
       });
     load();
     const timer = setInterval(load, 3500);
-    api("/integrations").then((v) => {
-      setIntegrations(v.items);
-      setCodex(v.codex);
-    });
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [!!me, project, agent]);
+  }, [!!me, project, agent, tab]);
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    api("/integrations")
+      .then((v) => {
+        if (!live) return;
+        setIntegrations(v.items);
+        setCodex(v.codex);
+      })
+      .catch((e) => {
+        if (live) setError(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [!!me, project]);
   useEffect(() => {
     if (!config?.googleClientId || me) return;
     let canceled = false;
@@ -219,102 +222,141 @@ function App() {
       await refresh();
     });
   }
+  const openAgent = (a: Agent) => {
+    setAgent(a);
+    setTab("workspace");
+    setDraft("");
+    setContextSource("");
+    setMessages([]);
+    setSelected(null);
+  };
   const current = runs.filter((r) => r.agent === agent);
   return (
     <div className="shell">
       <aside>
-        <a className="brand" href="/">
-          <span className="logo">Q</span>QA Studio
+        <a href="/" aria-label="QA Studio home">
+          <Brand />
         </a>
         <label className="project-label">
           PROJECT
-          <select
-            value={project}
-            onChange={(e) => {
-              setProject(e.target.value);
-              setContextSource("");
-              setPlatform(e.target.value === "FL" ? "web" : "both");
-              setMessages([]);
-              setRuns([]);
-              setSources([]);
-              setCases([]);
-              setResults(null);
-              setSelected(null);
-              setNewCase(false);
-              setAgent("analysis");
-            }}
-          >
-            {me.projects.map((p: any) => (
-              <option key={p.project} value={p.project}>
-                {p.project === "FL"
-                  ? "Intra-Hub / Web"
-                  : p.project === "JM3"
-                    ? "JM3 / Unity"
-                    : p.project}
-              </option>
-            ))}
-          </select>
+          <div className="projectSelect">
+            <Icon name={project === "JM3" ? "layers" : "web"} />
+            <select
+              aria-label="Project"
+              value={project}
+              onChange={(e) => {
+                setProject(e.target.value);
+                setDraft("");
+                setTab("stories");
+                setError("");
+                setCaseTitle("");
+                setSteps([{ action: "", data: "", expected: "" }]);
+                setContextSource("");
+                setPlatform(e.target.value === "FL" ? "web" : "both");
+                setMessages([]);
+                setRuns([]);
+                setSources([]);
+                setCases([]);
+                setResults(null);
+                setSelected(null);
+                setNewCase(false);
+                setAgent("analysis");
+              }}
+            >
+              {me.projects.map((p: any) => (
+                <option key={p.project} value={p.project}>
+                  {p.project === "FL"
+                    ? "Intra-Hub / Web"
+                    : p.project === "JM3"
+                      ? "JM3 / Unity"
+                      : p.project}
+                </option>
+              ))}
+            </select>
+          </div>
         </label>
-        <small>AGENTS</small>
-        <nav>
-          {(Object.keys(names) as Agent[])
-            .filter((a) => a !== "regression" || lead)
-            .map((a, i) => (
-              <button
-                className={agent === a && tab === "workspace" ? "active" : ""}
-                key={a}
-                onClick={() => {
-                  setMessages([]);
-                  setAgent(a);
-                  setTab("workspace");
-                  setSelected(null);
-                }}
-              >
-                <span>{["◇", "▷", "⌘", "▤"][i]}</span>
-                {names[a]}
-              </button>
-            ))}
-        </nav>
+        {lead && (
+          <button
+            className={
+              "regressionLink" +
+              (agent === "regression" && tab === "workspace" ? " active" : "")
+            }
+            onClick={() => openAgent("regression")}
+          >
+            <Icon name="run" />
+            Regression Runner
+            <Icon name="out" size={14} />
+          </button>
+        )}
         <small>WORKSPACE</small>
         <nav>
+          <button
+            className={tab === "stories" ? "active" : ""}
+            onClick={() => setTab("stories")}
+          >
+            <Icon name="home" />
+            User stories
+          </button>
           <button
             className={tab === "sources" ? "active" : ""}
             onClick={() => setTab("sources")}
           >
-            ▱ Sources & cases
+            <Icon name="layers" />
+            Sources &amp; cases
           </button>
           <button
             className={tab === "integrations" ? "active" : ""}
             onClick={() => setTab("integrations")}
           >
-            ⚙ Connections
+            <Icon name="link" />
+            Connections
           </button>
         </nav>
-        <div className="recent">
-          <small>RECENT REQUESTS</small>
-          {runs.slice(0, 4).map((r) => (
-            <button
-              key={r.id}
-              onClick={() => {
-                setAgent(r.agent);
-                setTab("workspace");
-                setSelected(r);
-              }}
-            >
-              {r.request.message.slice(0, 35)}
-              <span>{r.state}</span>
-            </button>
-          ))}
-          {!runs.length && <p>Your requests will appear here.</p>}
-        </div>
+        <small>AGENT TOOLS</small>
+        <nav>
+          {(Object.keys(names) as Agent[])
+            .filter((a) => a !== "regression")
+            .map((a, i) => (
+              <button
+                className={agent === a && tab === "workspace" ? "active" : ""}
+                key={a}
+                onClick={() => openAgent(a)}
+              >
+                <Icon name={i === 0 ? "analysis" : i === 1 ? "exec" : "auto"} />
+                {names[a]}
+              </button>
+            ))}
+        </nav>
         <footer>
-          <b>{me.user.name}</b>
-          <span>{lead ? "QA Lead" : "Tester"}</span>
+          <div className="identity">
+            <div className="initials">
+              {me.user.name
+                .split(" ")
+                .map((n: string) => n[0])
+                .slice(0, 2)
+                .join("")}
+            </div>
+            <div>
+              <b>{me.user.name}</b>
+              <span>{lead ? "QA Lead" : "Tester"}</span>
+            </div>
+          </div>
           <button
             onClick={() =>
               action(async () => {
                 await api("/logout", {});
+                storyDrafts.current.clear();
                 setMe(null);
+                setTab("stories");
+                setDraft("");
+                setRuns([]);
+                setSources([]);
+                setCases([]);
+                setContextSource("");
+                setIntegrations([]);
+                setSelected(null);
+                setResults(null);
+                setNewCase(false);
                 setMessages([]);
               })
             }
@@ -323,488 +365,511 @@ function App() {
           </button>
         </footer>
       </aside>
-      <main className="workspace">
-        <header>
-          <div>
-            <small>
-              {project === "FL" ? "INTRA-HUB / PLAYWRIGHT" : "JM3 / ALTTESTER"}
-            </small>
-            <h1>
-              {tab === "sources"
-                ? "Sources & test cases"
-                : tab === "integrations"
-                  ? "Connections"
-                  : names[agent]}
-            </h1>
+      {tab === "stories" ? (
+        <StoryBoard
+          key={project}
+          drafts={storyDrafts.current}
+          project={project}
+          user={me.user.name}
+          codex={codex.available}
+          provider={provider}
+          setProvider={setProvider}
+          openAgent={openAgent}
+          newCase={(id) => {
+            setTab("sources");
+            setSourceId(id);
+            setNewCase(true);
+            setCaseTitle("");
+            setSteps([{ action: "", data: "", expected: "" }]);
+          }}
+        />
+      ) : (
+        <main className="workspace">
+          <header>
+            <div>
+              <small>
+                {project === "FL"
+                  ? "INTRA-HUB / PLAYWRIGHT"
+                  : "JM3 / ALTTESTER"}
+              </small>
+              <h1>
+                {tab === "sources"
+                  ? "Sources & test cases"
+                  : tab === "integrations"
+                    ? "Connections"
+                    : names[agent]}
+              </h1>
+            </div>
+            <span className="badge">Local pilot</span>
+          </header>
+          <div className="notice">
+            {codex.available
+              ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Browser execution and branch-based automation are available in their agent panels. Flow report publication remains unavailable."
+              : "Connect Codex CLI on this Mac to enable AI chat. Team sign-in and test execution require separate setup."}
           </div>
-          <span className="badge">Local pilot</span>
-        </header>
-        <div className="notice">
-          {codex.available
-            ? "Codex CLI is connected to your local ChatGPT account. Chat can analyze requirements and draft suggestions. Browser execution and branch-based automation are available in their agent panels. Flow report publication remains unavailable."
-            : "Connect Codex CLI on this Mac to enable AI chat. Team sign-in and test execution require separate setup."}
-        </div>
-        {error && (
-          <div className="error" role="alert">
-            {error}
-            <button onClick={() => setError("")}>Dismiss</button>
-          </div>
-        )}
-        {tab === "integrations" ? (
-          <section className="panel">
-            <h2>Integration readiness</h2>
-            {integrations.map((i) => (
-              <article className="connection" key={i.name}>
-                <div>
-                  <h3>{i.name}</h3>
-                  <p>{i.detail}</p>
-                </div>
-                <span
-                  className={
-                    "badge " + (i.status === "Connected" ? "good" : "warn")
-                  }
-                >
-                  {i.status}
-                </span>
-              </article>
-            ))}
-          </section>
-        ) : tab === "sources" ? (
-          <>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+              <button onClick={() => setError("")}>Dismiss</button>
+            </div>
+          )}
+          {tab === "integrations" ? (
             <section className="panel">
-              <h2>Bring requirements from Flow</h2>
-              <p>
-                Reads use your verified personal identity. Existing Flow
-                descriptions remain unchanged.
-              </p>
-              <form
-                className="inline"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  action(async () => {
-                    await api("/projects/" + project + "/sources", { key });
-                    setKey("");
-                    await refresh();
-                  });
-                }}
-              >
-                <label>
-                  Flow issue key
-                  <input
-                    placeholder={project + "-123"}
-                    value={key}
-                    onChange={(e) => setKey(e.target.value.toUpperCase())}
-                    required
-                  />
-                </label>
-                <button disabled={busy}>Import source</button>
-              </form>
-              {sources.map((s) => (
-                <article className="row" key={s.id}>
+              <h2>Integration readiness</h2>
+              {integrations.map((i) => (
+                <article className="connection" key={i.name}>
                   <div>
-                    <b>
-                      {s.id} / {s.title}
-                    </b>
-                    <p>Revision {s.revision}</p>
+                    <h3>{i.name}</h3>
+                    <p>{i.detail}</p>
                   </div>
-                  <span className="badge">
-                    {s.indexed ? "Indexed" : "Ready to index"}
+                  <span
+                    className={
+                      "badge " + (i.status === "Connected" ? "good" : "warn")
+                    }
+                  >
+                    {i.status}
                   </span>
                 </article>
               ))}
-              <form
-                className="inline"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  action(async () =>
-                    setResults(
-                      await api("/projects/" + project + "/search", {
-                        text: search,
-                      }),
-                    ),
-                  );
-                }}
-              >
-                <label>
-                  Semantic search
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Find cases about daily rewards…"
-                    required
-                  />
-                </label>
-                <button disabled={busy || !sources.length}>Search</button>
-              </form>
-              <p className="muted">
-                The first search downloads the local embedding model. Current
-                Flow access is verified before results are returned.
-              </p>
-              {results && (
-                <div aria-live="polite">
-                  {results.length ? (
-                    results.map((r) => (
-                      <article className="row" key={r.id}>
-                        <b>
-                          {r.id} / {r.title}
-                        </b>
-                        <span>{Number(r.similarity).toFixed(3)}</span>
-                      </article>
-                    ))
-                  ) : (
-                    <p>No accessible matches.</p>
-                  )}
-                </div>
-              )}
             </section>
-            <section className="panel">
-              <div className="row">
-                <h2>Local test-case drafts</h2>
-                <button
-                  disabled={!sources.length}
-                  onClick={() => {
-                    setNewCase(!newCase);
-                    setSourceId(sources[0]?.id || "");
-                  }}
-                >
-                  New draft
-                </button>
-              </div>
-              <p>
-                Drafts are stored locally. Publishing to Flow Test Management
-                requires its connector.
-              </p>
-              {newCase && (
+          ) : tab === "sources" ? (
+            <>
+              <section className="panel">
+                <h2>Bring requirements from Flow</h2>
+                <p>
+                  Reads use your verified personal identity. Existing Flow
+                  descriptions remain unchanged.
+                </p>
                 <form
-                  className="case-form"
+                  className="inline"
                   onSubmit={(e) => {
                     e.preventDefault();
                     action(async () => {
-                      await api("/projects/" + project + "/cases", {
-                        sourceId,
-                        title: caseTitle,
-                        steps,
-                      });
-                      setNewCase(false);
-                      setCaseTitle("");
-                      setSteps([{ action: "", data: "", expected: "" }]);
+                      await api("/projects/" + project + "/sources", { key });
+                      setKey("");
                       await refresh();
                     });
                   }}
                 >
                   <label>
-                    Source
-                    <select
-                      value={sourceId}
-                      onChange={(e) => setSourceId(e.target.value)}
-                    >
-                      {sources.map((s) => (
-                        <option key={s.id}>{s.id}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Case title
+                    Flow issue key
                     <input
-                      value={caseTitle}
-                      onChange={(e) => setCaseTitle(e.target.value)}
+                      placeholder={project + "-123"}
+                      value={key}
+                      onChange={(e) => setKey(e.target.value.toUpperCase())}
                       required
                     />
                   </label>
-                  {steps.map((s, i) => (
-                    <fieldset key={i}>
-                      <legend>Step {i + 1}</legend>
-                      {(["action", "data", "expected"] as const).map((k) => (
-                        <label key={k}>
-                          {k === "expected"
-                            ? "Expected result"
-                            : k === "data"
-                              ? "Test data"
-                              : "Action"}
-                          <textarea
-                            value={s[k]}
-                            required={k !== "data"}
-                            onChange={(e) =>
-                              setSteps(
-                                steps.map((old, j) =>
-                                  j === i
-                                    ? { ...old, [k]: e.target.value }
-                                    : old,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                      ))}
-                    </fieldset>
-                  ))}
-                  <div className="inline">
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() =>
-                        setSteps([
-                          ...steps,
-                          { action: "", data: "", expected: "" },
-                        ])
-                      }
-                    >
-                      Add step
-                    </button>
-                    <button disabled={busy}>Save draft</button>
-                  </div>
+                  <button disabled={busy}>Import source</button>
                 </form>
-              )}
-              {cases.map((c) => (
-                <details key={c.id}>
-                  <summary>
-                    {c.title}
-                    <span className="badge">
-                      {c.eligible
-                        ? "Eligible for automation"
-                        : "Needs verified execution"}
-                    </span>
-                  </summary>
-                  <p>
-                    {c.source_id} / Revision {c.revision}
-                  </p>
-                  <ol>
-                    {c.steps.map((s: any, i: number) => (
-                      <li key={i}>
-                        <b>{s.action}</b>
-                        <p>Data — {s.data || "None specified"}</p>
-                        <p>Expected — {s.expected}</p>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              ))}
-              {!cases.length && (
-                <div className="empty">
-                  Import a requirement to create a structured test-case draft.
-                </div>
-              )}
-            </section>
-          </>
-        ) : (
-          <>
-            {agent === "automation" && (
-              <Automation key={project} project={project} />
-            )}
-            {agent === "executor" && (
-              <Executor
-                key={project}
-                project={project}
-                cases={cases}
-                onComplete={() => {
-                  void refresh();
-                }}
-              />
-            )}
-            {agent === "regression" && (
-              <RegressionWorkspace key={project} project={project} />
-            )}
-            <section className="panel conversation">
-              <div className="row">
-                <h2>Conversation</h2>
-                <span className="badge">{current.length} requests</span>
-              </div>
-              {messages.length ? (
-                messages.map((m) => (
-                  <article className={"message " + m.role} key={m.id}>
-                    <small>
-                      {m.role === "user"
-                        ? "YOU"
-                        : m.role === "assistant"
-                          ? "CODEX CLI"
-                          : "CONNECTION STATUS"}{" "}
-                      / {new Date(m.created_at).toLocaleTimeString()}
-                    </small>
-                    {m.role === "assistant" ? (
-                      <div className="markdown">
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            img: ({ alt }) => (
-                              <span>{alt || "Image omitted"}</span>
-                            ),
-                            a: ({ children, href }) => (
-                              <a
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                {children}
-                              </a>
-                            ),
-                          }}
-                        >
-                          {m.body}
-                        </ReactMarkdown>
-                      </div>
-                    ) : (
-                      <p>{m.body}</p>
-                    )}
-                  </article>
-                ))
-              ) : (
-                <div className="empty">
-                  <h3>
-                    {agent === "analysis"
-                      ? "Start with a requirement"
-                      : agent === "executor"
-                        ? "Every step needs evidence"
-                        : agent === "automation"
-                          ? "Preserve the business flow"
-                          : "Prepare a traceable regression"}
-                  </h3>
-                  <p>
-                    {agent === "analysis"
-                      ? "Import a Flow story, then describe what you want to analyze."
-                      : "Requests and connection blockers are saved with your project history."}
-                  </p>
-                </div>
-              )}
-              <form
-                className="composer"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  submit();
-                }}
-              >
-                <label className="sr-only" htmlFor="message">
-                  Message
-                </label>
-                <textarea
-                  id="message"
-                  placeholder="Describe the task for this agent…"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  rows={3}
-                  maxLength={8000}
-                />
-                <label>
-                  Attach a Flow source
-                  <select
-                    value={contextSource}
-                    onChange={(e) => setContextSource(e.target.value)}
-                  >
-                    <option value="">Conversation only</option>
-                    {sources.map((s) => (
-                      <option key={s.id} value={s.id}>
+                {sources.map((s) => (
+                  <article className="row" key={s.id}>
+                    <div>
+                      <b>
                         {s.id} / {s.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                      </b>
+                      <p>Revision {s.revision}</p>
+                    </div>
+                    <span className="badge">
+                      {s.indexed ? "Indexed" : "Ready to index"}
+                    </span>
+                  </article>
+                ))}
+                <form
+                  className="inline"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    action(async () =>
+                      setResults(
+                        await api("/projects/" + project + "/search", {
+                          text: search,
+                        }),
+                      ),
+                    );
+                  }}
+                >
+                  <label>
+                    Semantic search
+                    <input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Find cases about daily rewards…"
+                      required
+                    />
+                  </label>
+                  <button disabled={busy || !sources.length}>Search</button>
+                </form>
                 <p className="muted">
-                  Codex receives up to 20 recent messages from this project and
-                  agent. Attached sources are reread from Flow.
+                  The first search downloads the local embedding model. Current
+                  Flow access is verified before results are returned.
                 </p>
+                {results && (
+                  <div aria-live="polite">
+                    {results.length ? (
+                      results.map((r) => (
+                        <article className="row" key={r.id}>
+                          <b>
+                            {r.id} / {r.title}
+                          </b>
+                          <span>{Number(r.similarity).toFixed(3)}</span>
+                        </article>
+                      ))
+                    ) : (
+                      <p>No accessible matches.</p>
+                    )}
+                  </div>
+                )}
+              </section>
+              <section className="panel">
                 <div className="row">
-                  <select
-                    aria-label="AI provider"
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
+                  <h2>Local test-case drafts</h2>
+                  <button
+                    disabled={!sources.length}
+                    onClick={() => {
+                      setNewCase(!newCase);
+                      setSourceId(sources[0]?.id || "");
+                    }}
                   >
-                    <option value="auto">
-                      Auto
-                      {codex.available
-                        ? " / Codex CLI"
-                        : " / awaiting connection"}
-                    </option>
-                    <option value="codex" disabled={!codex.available}>
-                      Codex CLI
-                    </option>
-                    <option value="chatgpt" disabled>
-                      ChatGPT / unavailable
-                    </option>
-                    <option value="claude" disabled>
-                      Claude / unavailable
-                    </option>
-                  </select>
-                  <button disabled={busy || !draft.trim()}>
-                    {codex.available ? "Send message ↑" : "Save request ↑"}
+                    New draft
                   </button>
                 </div>
-              </form>
-            </section>
-            {current.length > 0 && (
-              <section className="panel">
-                <h2>Request history</h2>
-                {current
-                  .filter((r) => ["queued", "running"].includes(r.state))
-                  .map((r) => (
-                    <div className="row" key={r.id} role="status">
-                      <p>
-                        Codex {r.state} / {r.id.slice(0, 8)}
-                      </p>
+                <p>
+                  Drafts are stored locally. Publishing to Flow Test Management
+                  requires its connector.
+                </p>
+                {newCase && (
+                  <form
+                    className="case-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      action(async () => {
+                        await api("/projects/" + project + "/cases", {
+                          sourceId,
+                          title: caseTitle,
+                          steps,
+                        });
+                        setNewCase(false);
+                        setCaseTitle("");
+                        setSteps([{ action: "", data: "", expected: "" }]);
+                        await refresh();
+                      });
+                    }}
+                  >
+                    <label>
+                      Source
+                      <select
+                        value={sourceId}
+                        onChange={(e) => setSourceId(e.target.value)}
+                      >
+                        {sources.map((s) => (
+                          <option key={s.id}>{s.id}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Case title
+                      <input
+                        autoFocus
+                        value={caseTitle}
+                        onChange={(e) => setCaseTitle(e.target.value)}
+                        required
+                      />
+                    </label>
+                    {steps.map((s, i) => (
+                      <fieldset key={i}>
+                        <legend>Step {i + 1}</legend>
+                        {(["action", "data", "expected"] as const).map((k) => (
+                          <label key={k}>
+                            {k === "expected"
+                              ? "Expected result"
+                              : k === "data"
+                                ? "Test data"
+                                : "Action"}
+                            <textarea
+                              value={s[k]}
+                              required={k !== "data"}
+                              onChange={(e) =>
+                                setSteps(
+                                  steps.map((old, j) =>
+                                    j === i
+                                      ? { ...old, [k]: e.target.value }
+                                      : old,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
+                      </fieldset>
+                    ))}
+                    <div className="inline">
                       <button
+                        type="button"
+                        className="secondary"
                         onClick={() =>
-                          action(async () => {
-                            await api("/runs/" + r.id + "/cancel", {});
-                            await refresh();
-                          })
+                          setSteps([
+                            ...steps,
+                            { action: "", data: "", expected: "" },
+                          ])
                         }
                       >
-                        Cancel request
+                        Add step
                       </button>
+                      <button disabled={busy}>Save draft</button>
                     </div>
-                  ))}
-                {current.map((r) => (
-                  <button
-                    className="run-row"
-                    key={r.id}
-                    onClick={() =>
-                      action(async () =>
-                        setSelected(await api("/runs/" + r.id)),
-                      )
-                    }
-                  >
-                    <div>
-                      <b>{r.request.message.slice(0, 85)}</b>
-                      <small>{r.id}</small>
-                    </div>
-                    <span
-                      className={
-                        "badge " + (r.state === "completed" ? "good" : "warn")
+                  </form>
+                )}
+                {cases.map((c) => (
+                  <details key={c.id}>
+                    <summary>
+                      {c.title}
+                      <span className="badge">
+                        {c.eligible
+                          ? "Eligible for automation"
+                          : "Needs verified execution"}
+                      </span>
+                    </summary>
+                    <p>
+                      {c.source_id} / Revision {c.revision}
+                    </p>
+                    <ol>
+                      {c.steps.map((s: any, i: number) => (
+                        <li key={i}>
+                          <b>{s.action}</b>
+                          <p>Data — {s.data || "None specified"}</p>
+                          <p>Expected — {s.expected}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                ))}
+                {!cases.length && (
+                  <div className="empty">
+                    Import a requirement to create a structured test-case draft.
+                  </div>
+                )}
+              </section>
+            </>
+          ) : (
+            <>
+              {agent === "automation" && (
+                <Automation key={project} project={project} />
+              )}
+              {agent === "executor" && (
+                <Executor
+                  key={project}
+                  project={project}
+                  cases={cases}
+                  onComplete={() => {
+                    void refresh();
+                  }}
+                />
+              )}
+              {agent === "regression" && (
+                <RegressionWorkspace key={project} project={project} />
+              )}
+              <section className="panel conversation">
+                <div className="row">
+                  <h2>Conversation</h2>
+                  <span className="badge">{current.length} requests</span>
+                </div>
+                {messages.length ? (
+                  messages.map((m) => (
+                    <article className={"message " + m.role} key={m.id}>
+                      <small>
+                        {m.role === "user"
+                          ? "YOU"
+                          : m.role === "assistant"
+                            ? "CODEX CLI"
+                            : "CONNECTION STATUS"}{" "}
+                        / {new Date(m.created_at).toLocaleTimeString()}
+                      </small>
+                      {m.role === "assistant" ? (
+                        <div className="markdown">
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              img: ({ alt }) => (
+                                <span>{alt || "Image omitted"}</span>
+                              ),
+                              a: ({ children, href }) => (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {children}
+                                </a>
+                              ),
+                            }}
+                          >
+                            {m.body}
+                          </ReactMarkdown>
+                        </div>
+                      ) : (
+                        <p>{m.body}</p>
+                      )}
+                    </article>
+                  ))
+                ) : (
+                  <div className="empty">
+                    <h3>
+                      {agent === "analysis"
+                        ? "Start with a requirement"
+                        : agent === "executor"
+                          ? "Every step needs evidence"
+                          : agent === "automation"
+                            ? "Preserve the business flow"
+                            : "Prepare a traceable regression"}
+                    </h3>
+                    <p>
+                      {agent === "analysis"
+                        ? "Import a Flow story, then describe what you want to analyze."
+                        : "Requests and connection blockers are saved with your project history."}
+                    </p>
+                  </div>
+                )}
+                <form
+                  className="composer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submit();
+                  }}
+                >
+                  <label className="sr-only" htmlFor="message">
+                    Message
+                  </label>
+                  <textarea
+                    id="message"
+                    placeholder="Describe the task for this agent…"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    rows={3}
+                    maxLength={8000}
+                  />
+                  <label>
+                    Attach a Flow source
+                    <select
+                      value={contextSource}
+                      onChange={(e) => setContextSource(e.target.value)}
+                    >
+                      <option value="">Conversation only</option>
+                      {sources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.id} / {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="muted">
+                    Codex receives up to 20 recent messages from this project
+                    and agent. Attached sources are reread from Flow.
+                  </p>
+                  <div className="row">
+                    <select
+                      aria-label="AI provider"
+                      value={provider}
+                      onChange={(e) => setProvider(e.target.value)}
+                    >
+                      <option value="auto">
+                        Auto
+                        {codex.available
+                          ? " / Codex CLI"
+                          : " / awaiting connection"}
+                      </option>
+                      <option value="codex" disabled={!codex.available}>
+                        Codex CLI
+                      </option>
+                      <option value="chatgpt" disabled>
+                        ChatGPT / unavailable
+                      </option>
+                      <option value="claude" disabled>
+                        Claude / unavailable
+                      </option>
+                    </select>
+                    <button disabled={busy || !draft.trim()}>
+                      {codex.available ? "Send message ↑" : "Save request ↑"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+              {current.length > 0 && (
+                <section className="panel">
+                  <h2>Request history</h2>
+                  {current
+                    .filter((r) => ["queued", "running"].includes(r.state))
+                    .map((r) => (
+                      <div className="row" key={r.id} role="status">
+                        <p>
+                          Codex {r.state} / {r.id.slice(0, 8)}
+                        </p>
+                        <button
+                          onClick={() =>
+                            action(async () => {
+                              await api("/runs/" + r.id + "/cancel", {});
+                              await refresh();
+                            })
+                          }
+                        >
+                          Cancel request
+                        </button>
+                      </div>
+                    ))}
+                  {current.map((r) => (
+                    <button
+                      className="run-row"
+                      key={r.id}
+                      onClick={() =>
+                        action(async () =>
+                          setSelected(await api("/runs/" + r.id)),
+                        )
                       }
                     >
-                      {r.state}
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-            {selected && (
-              <section className="panel" aria-live="polite">
-                <h2>Request {selected.id.slice(0, 8)}</h2>
-                {selected.events
-                  ?.filter((e: any) => e.body.usage)
-                  .map((e: any) => (
-                    <p key={e.id}>
-                      Codex usage / Input {e.body.usage.input_tokens} tokens /
-                      Output {e.body.usage.output_tokens} tokens
-                    </p>
+                      <div>
+                        <b>{r.request.message.slice(0, 85)}</b>
+                        <small>{r.id}</small>
+                      </div>
+                      <span
+                        className={
+                          "badge " + (r.state === "completed" ? "good" : "warn")
+                        }
+                      >
+                        {r.state}
+                      </span>
+                    </button>
                   ))}
-                <p>
-                  {runs.find((r) => r.id === selected.id)?.reason ||
-                    selected.reason ||
-                    "Waiting for the worker"}
-                </p>
-                <p>
-                  Environment {selected.request.environment} / Platforms{" "}
-                  {selected.request.platforms.join(", ")}
-                </p>
-              </section>
-            )}
-          </>
-        )}
-        <p className="bottom">
-          QA Studio 0.8 / Persistent local workspace / Flow is the reporting
-          destination
-        </p>
-      </main>
+                </section>
+              )}
+              {selected && (
+                <section className="panel" aria-live="polite">
+                  <h2>Request {selected.id.slice(0, 8)}</h2>
+                  {selected.events
+                    ?.filter((e: any) => e.body.usage)
+                    .map((e: any) => (
+                      <p key={e.id}>
+                        Codex usage / Input {e.body.usage.input_tokens} tokens /
+                        Output {e.body.usage.output_tokens} tokens
+                      </p>
+                    ))}
+                  <p>
+                    {runs.find((r) => r.id === selected.id)?.reason ||
+                      selected.reason ||
+                      "Waiting for the worker"}
+                  </p>
+                  <p>
+                    Environment {selected.request.environment} / Platforms{" "}
+                    {selected.request.platforms.join(", ")}
+                  </p>
+                </section>
+              )}
+            </>
+          )}
+          <p className="bottom">
+            QA Studio 0.9 / Persistent local workspace / Flow is the reporting
+            destination
+          </p>
+        </main>
+      )}
     </div>
   );
 }

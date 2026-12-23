@@ -89,3 +89,12 @@ CREATE TABLE IF NOT EXISTS native_analyses(
 );
 CREATE UNIQUE INDEX IF NOT EXISTS native_analysis_active ON native_analyses(run_id) WHERE state IN ('queued','running');
 CREATE INDEX IF NOT EXISTS native_analysis_queue ON native_analyses(state,created_at);
+
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS needs_clarification boolean NOT NULL DEFAULT false;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS story_id text;
+CREATE INDEX IF NOT EXISTS story_messages ON messages(user_id,project,agent,story_id,id DESC);
+CREATE INDEX IF NOT EXISTS story_cases ON cases(user_id,project,source_id);
+CREATE INDEX IF NOT EXISTS case_attempt_history ON attempts(case_id,functional_hash,created_at DESC);
+CREATE INDEX IF NOT EXISTS case_execution_history ON browser_executions(case_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS case_automation_history ON automation_jobs(case_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS active_story_requests ON runs(user_id,project) WHERE state IN ('running','queued') AND request ? 'storyId';
