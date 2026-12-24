@@ -1,4 +1,21 @@
-# QA Studio testing requirements
+# QA Studio implementation requirements
+
+## Application version
+
+Increment the application version once for each new implementation, including
+features, fixes, UI and backend changes, and refactors. Record the starting
+version from `package.json`. When continuing an implementation, reuse its
+increment through revisions, test runs and commits. Documentation-only edits
+leave the application version unchanged.
+
+Before the final build and tests, follow the [versioning steps](docs/LOCAL_DEVELOPMENT.md#application-version).
+Use a minor increment for new functionality and a patch increment for fixes,
+polish and refactors. Include both `package.json` and `package-lock.json` with
+the implementation. Verify that the new version is higher than the starting
+version and matches in both files, the UI and `/api/config`. Report the old
+and new versions with the test results.
+
+## Testing requirements
 
 Every QA Studio implementation requires both automated unit tests and automated
 end-to-end (E2E) tests. This includes features, bug fixes, UI and backend
