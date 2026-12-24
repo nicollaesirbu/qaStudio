@@ -1,3 +1,4 @@
+import { jobAllowed } from "./team-link";
 import {
   queueNativeAnalysis,
   nativeAnalysisTick,
@@ -105,7 +106,7 @@ export async function nativeTick(
   const controller = new AbortController();
   controllers.add(controller);
   const allowed = async () =>
-    run.user_id === "owner" &&
+    (await jobAllowed(run, "mobile")) &&
     !!(
       await query(
         "SELECT 1 FROM users u JOIN memberships m ON m.user_id=u.id JOIN native_runs r ON r.user_id=u.id WHERE u.active AND u.id=$1 AND m.project=$2 AND m.role='lead' AND r.id=$3 AND r.state='running'",

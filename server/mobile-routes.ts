@@ -1,3 +1,4 @@
+import { isMember } from "./team-policy";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { query } from "./db";
@@ -12,7 +13,7 @@ export function mobileRoutes(
     throw Object.assign(Error(message), { statusCode });
   };
   const owner = (req: any) => {
-    if (req.actor.id !== "owner")
+    if (req.actor.id !== "owner" && !isMember(req.actor.id))
       fail(403, "Mobile tooling requires the Mac owner's connection.");
   };
   const owned = async (req: any) => {
@@ -30,7 +31,7 @@ export function mobileRoutes(
       (
         await query(
           "SELECT config FROM mobile_configs WHERE user_id=$1 AND project=$2",
-          [req.actor.id, req.params.project],
+          [isMember(req.actor.id) ? "owner" : req.actor.id, req.params.project],
         )
       )[0]?.config || null
     );
@@ -38,6 +39,8 @@ export function mobileRoutes(
   app.post("/api/projects/:project/mobile-config", async (req: any) => {
     await lead(req, req.params.project);
     owner(req);
+    if (req.actor.id !== "owner")
+      fail(403, "Mobile configuration is managed by the local owner.");
     let config;
     try {
       config = await verifyMobileRepository(mobileConfig.parse(req.body));
@@ -80,7 +83,7 @@ export function mobileRoutes(
       }
       const [saved] = await query(
         "SELECT config FROM mobile_configs WHERE user_id=$1 AND project=$2",
-        [req.actor.id, req.params.project],
+        [isMember(req.actor.id) ? "owner" : req.actor.id, req.params.project],
       );
       if (!saved) fail(409, "Configure the JM3 checkout first.");
       const id = randomUUID();

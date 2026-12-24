@@ -3,15 +3,16 @@ import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 
 // Keep exactly the same origin, session, input, rate and permission checks as
-// the team HTTP routes. A frame cannot supply a URL, method, headers or cookie.
+// the team HTTP routes. Workspace requests use a separate, validated route list. Headers and cookies are server controlled.
 const frame = z.strictObject({
   id: z.number().int().positive(),
   action: z.enum([
+    "workspace",
+    "flow",
     "session",
     "join",
     "connect",
-    "chat",
-    "clear",
+
     "disconnect",
     "logout",
   ]),
@@ -26,7 +27,7 @@ export function registerTeamChannel(
 ) {
   const sockets = new WebSocketServer({
     noServer: true,
-    maxPayload: 32000,
+    maxPayload: 72000,
     perMessageDeflate: false,
   });
   const asleep = new Set<WebSocket>();
@@ -65,13 +66,13 @@ export function registerTeamChannel(
         asleep.delete(socket);
         clearTimeout(expire);
       });
-      let working = false;
+      let working = 0;
       socket.on("message", async (raw, binary) => {
-        if (binary || working || !known(token) || site !== origin()) {
+        if (binary || working >= 16 || !known(token) || site !== origin()) {
           socket.close(1008);
           return;
         }
-        working = true;
+        working++;
         try {
           const { id, action, body } = frame.parse(JSON.parse(raw.toString()));
           const reply = await app.inject({
@@ -97,7 +98,7 @@ export function registerTeamChannel(
         } catch {
           socket.close(1008);
         } finally {
-          working = false;
+          working--;
         }
       });
     });

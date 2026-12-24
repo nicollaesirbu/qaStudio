@@ -1,3 +1,5 @@
+import { isMember } from "./team-policy";
+import { jobAllowed } from "./team-link";
 import {
   analysisContract,
   parseAnalysis,
@@ -57,7 +59,11 @@ export async function tick() {
       "SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.active AND m.user_id=$1 AND m.project=$2",
       [r.user_id, r.project],
     );
-    return !!m && mayRun(m.role, r.agent);
+    return (
+      !!m &&
+      mayRun(m.role, r.agent) &&
+      (!isMember(r.user_id) || (await jobAllowed(r, "write")))
+    );
   };
   async function finish(
     state: string,
@@ -82,7 +88,7 @@ export async function tick() {
           r.id,
           {
             state,
-            provider: "codex",
+            provider: r.user_id === "owner" ? "codex" : r.request.provider,
             usage,
             ...(state === "completed" ? {} : { reason: text }),
           },
@@ -113,7 +119,11 @@ export async function tick() {
     return true;
   }
   const status = await codexStatus(r.user_id);
-  if (!["codex", "auto"].includes(r.request.provider) || !status.available) {
+  const selected = "provider" in status ? status.provider : "codex";
+  if (
+    !status.available ||
+    (r.request.provider !== "auto" && selected !== r.request.provider)
+  ) {
     await finish(
       "blocked",
       r.request.provider === "auto"
@@ -254,7 +264,7 @@ export async function tick() {
         source = await flowRead(r.user_id, key);
       } catch {
         throw Error(
-          "The attached Flow source could not be verified. No content was sent to Codex.",
+          "The attached Flow source could not be verified. No content was sent to the AI provider.",
         );
       }
       if (source.projectKey !== r.project)
@@ -279,12 +289,15 @@ export async function tick() {
       ]);
     }
     const answer = await runConfigured(
+      r.user_id,
       promptFor(r.agent, chronological) +
         (r.agent === "analysis" && r.request.analysisFormat === "csv"
           ? analysisContract
           : ""),
       abort.signal,
       r.agent,
+      [],
+      r.request.provider,
     );
     await query("UPDATE runs SET ai_configuration=$2 WHERE id=$1", [
       r.id,

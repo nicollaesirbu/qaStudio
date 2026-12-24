@@ -1,3 +1,10 @@
+import { internalActor } from "./team-workspace";
+import {
+  isMember,
+  memberGrant,
+  permitted,
+  requestPermission,
+} from "./team-policy";
 import { teamAccess } from "./team-access";
 import { queueChatExecution, attachExecutions } from "./chat-execution";
 import {
@@ -51,7 +58,9 @@ export async function buildApp(
   await app.register(cookie);
   await app.register(rateLimit, {
     max: (req) => (req.method === "GET" ? 600 : 60),
-    keyGenerator: (req) => req.ip + (req.method === "GET" ? ":read" : ":write"),
+    keyGenerator: (req) =>
+      (internalActor(req.headers["x-studio-internal"])?.id ?? req.ip) +
+      (req.method === "GET" ? ":read" : ":write"),
     timeWindow: "1 minute",
   });
   const origin = process.env.APP_ORIGIN || "http://127.0.0.1:5173";
@@ -69,11 +78,17 @@ export async function buildApp(
       req.url === "/api/config"
     )
       return;
+    const internal = internalActor(req.headers["x-studio-internal"]);
+    if (internal) {
+      req.actor = internal;
+      return;
+    }
     const [s] = await query(
       "SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=$1 AND s.expires_at>now() AND u.active",
       [req.cookies.session || ""],
     );
-    if (!s) return reply.code(401).send({ error: "Sign in to continue" });
+    if (!s || isMember(s.id))
+      return reply.code(401).send({ error: "Sign in to continue" });
     req.actor = s;
   });
   app.setErrorHandler((err: any, req, reply) => {
@@ -102,6 +117,17 @@ export async function buildApp(
     );
     if (!m || (lead && m.role !== "lead"))
       reject(403, "You do not have permission for this project or action");
+    if (isMember(req.actor.id)) {
+      const grant = await memberGrant(req.actor.id, project);
+      if (
+        !permitted(
+          grant,
+          requestPermission(req.routeOptions.url, req.method),
+        ) ||
+        (lead && grant?.role !== "lead")
+      )
+        reject(403, "Your project role does not allow this action.");
+    }
     return m;
   }
   async function session(reply: any, userId: string) {
@@ -155,7 +181,7 @@ export async function buildApp(
     const [u] = await query("SELECT * FROM users WHERE email=$1 AND active", [
       p!.email,
     ]);
-    if (!u || (u.google_sub && u.google_sub !== p!.sub))
+    if (!u || isMember(u.id) || (u.google_sub && u.google_sub !== p!.sub))
       reject(403, "This account has not been invited");
     await query("UPDATE users SET google_sub=$2 WHERE id=$1", [u.id, p!.sub]);
     return session(reply, u.id);
@@ -269,6 +295,16 @@ export async function buildApp(
   app.post("/api/projects/:project/runs", async (req: any, reply) => {
     const m = await membership(req, req.params.project),
       input = runInput.parse(req.body);
+    if (isMember(req.actor.id)) {
+      const status = await codexStatus(req.actor.id);
+      const selected = "provider" in status ? status.provider : null;
+      if (
+        !selected ||
+        (input.provider !== "auto" && input.provider !== selected)
+      )
+        reject(409, "Connect your own AI provider in Connections first.");
+      input.provider = selected as "codex" | "claude";
+    }
     if (!mayRun(m.role, input.agent))
       reject(403, "Only QA leads can start a regression");
     if (input.storyId) {

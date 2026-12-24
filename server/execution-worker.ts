@@ -1,3 +1,4 @@
+import { jobAllowed } from "./team-link";
 import { prepareTarget } from "./headless-target";
 import type { Page } from "playwright";
 import { liveSteps } from "./live-browser";
@@ -58,6 +59,7 @@ export async function executionTick() {
   const abort = new AbortController();
   controller = abort;
   const allowed = async () =>
+    (await jobAllowed(r, "execute")) &&
     !!(
       await query(
         "SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.active AND m.user_id=$1 AND m.project=$2",
@@ -83,8 +85,7 @@ export async function executionTick() {
   }, 1000);
   const timeout = setTimeout(() => abort.abort(), 10 * 60 * 1000);
   try {
-    if (r.user_id !== "owner" || !(await allowed()))
-      throw Error("Local owner authorization unavailable.");
+    if (!(await allowed())) throw Error("Project authorization unavailable.");
     const [current] = await query(
       "SELECT functional_hash,needs_clarification,revision FROM cases WHERE id=$1",
       [r.case_id],
@@ -101,7 +102,7 @@ export async function executionTick() {
       : await savedBrowserAuth(r.user_id, r.project, r.target);
     if (r.state === "queued_plan") {
       if (!(await codexStatus(r.user_id)).available)
-        throw Error("Codex CLI is not connected.");
+        throw Error("No AI provider is connected.");
       const browser = await openBrowser(r.target, abort.signal, {
         storageState,
       });
@@ -113,6 +114,7 @@ export async function executionTick() {
         await browser.close();
       }
       const answer = await runConfigured(
+        r.user_id,
         plannerPrompt(r.snapshot, dom, r.target),
         abort.signal,
         "executor",
@@ -130,7 +132,7 @@ export async function executionTick() {
         );
       } catch {
         throw Error(
-          "Codex returned an invalid or incomplete plan. No steps were executed.",
+          "AI returned an invalid or incomplete plan. No steps were executed.",
         );
       }
       if (!(await allowed()) || abort.signal.aborted)
@@ -142,6 +144,7 @@ export async function executionTick() {
     } else {
       const live = r.snapshot.chatMessage
         ? {
+            userId: r.user_id,
             project: r.project,
             snapshot: r.snapshot,
             prepare: async (page: Page) => {
@@ -158,6 +161,7 @@ export async function executionTick() {
             },
             ask: async (prompt: string, images: string[] = []) => {
               const answer = await runConfigured(
+                r.user_id,
                 prompt,
                 abort.signal,
                 "executor",
@@ -232,10 +236,10 @@ export async function executionTick() {
         r.id,
         e instanceof Error &&
         [
-          "Local owner authorization unavailable.",
+          "Project authorization unavailable.",
           "Case changed. Prepare a new execution.",
-          "Codex CLI is not connected.",
-          "Codex returned an invalid or incomplete plan. No steps were executed.",
+          "No AI provider is connected.",
+          "AI returned an invalid or incomplete plan. No steps were executed.",
           "Execution cancelled, timed out or access revoked.",
           "Execution cancelled or access revoked.",
         ].includes(e.message)

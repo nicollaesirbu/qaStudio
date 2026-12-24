@@ -47,7 +47,13 @@ test("Team channels require a verified page cookie and matching origin, restrict
       return result;
     }
     assert.equal(
-      (await send("chat", { agent: "analysis", message: "hi" })).status,
+      (
+        await send("workspace", {
+          path: "/projects/FL/runs",
+          method: "POST",
+          body: { agent: "analysis", message: "hi" },
+        })
+      ).status,
       401,
     );
     assert.equal(

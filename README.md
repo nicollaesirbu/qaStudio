@@ -16,7 +16,7 @@ The release number appears above **QA Studio** in the navigation and in the work
 - [Native AI failure analysis](docs/NATIVE_FAILURE_ANALYSIS.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
-The main workspace is local to the owner. [Temporary team access](docs/TEAM_ACCESS.md) provides isolated agent chats through an email-protected Cloudflare Quick Tunnel. Open **Settings → Team access** to invite testers. Sharing is off by default.
+QA Studio uses the same workspace for the owner and [invited testers](docs/TEAM_ACCESS.md). The local owner manages roles and permissions per project in **Settings → Team access**. The email-protected Cloudflare Quick Tunnel is off by default. Each tester connects their own Codex or Claude API account and their own Flow token.
 
 ## Run on this Mac
 
@@ -46,7 +46,7 @@ Choose a project and use **Add story** to import an issue from Flow. Each row sh
 - Expiring local owner sessions, Google token-verification route, origin checks and server-side project roles.
 - PostgreSQL persistence for messages, requests, events, source documents, case revisions and execution/approval schema.
 - Transactional job creation with idempotency keys. A separate worker checks access again and records connection blockers.
-- Personal Flow issue reads through the official CLI, verifying the owner identity before every read. Other users cannot inherit this connection.
+- Personal Flow issue reads through the official CLI, verifying the signed-in user before each read. Temporary tester credentials are separate from the owner login.
 - Local multilingual 384-dimensional embeddings and pgvector retrieval. Every indexed candidate is reread from Flow before search results are shown.
 - Structured local case drafts, functional fingerprints and optimistic revision updates.
 - Domain rules for verdict aggregation and automation eligibility.
@@ -68,17 +68,17 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 
 | Capability            | Current state                                              | Required next step                                                 |
 | --------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| AI chat               | Local Codex and temporary tester Codex or Claude API chats  | Project-aware team access and spending controls |
+| AI chat               | Personal Codex or Claude API with project context | Spending controls |
 | Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
 | Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
 | Regression Runner     | Managed web and prepared native runs, evidence and reruns  | Approved Flow reporting and broader native adapters                |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
-| Team deployment       | Temporary chat pilot                                                | Google client, invitations, personal connections and HTTPS         |
+| Team deployment       | Shared UI and personal workspaces via temporary tunnel | Managed HTTPS and durable identity service         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
 | Operations            | Local launcher                                             | Resource leases, recovery, backups, retention and launchd          |
 
-A blocked chat request is a connection status, not an AI answer. Browser execution records separate workflow states and evidence-backed test verdicts, including Blocked. This build executes reviewed browser cases and merges selected local revisions into isolated regression branches; it does not merge into source branches or publish reports. Codex chat uses the signed-in local ChatGPT account and its configured allowance or credits.
+A blocked chat request is a connection status, not an AI answer. Browser execution records separate workflow states and evidence-backed test verdicts, including Blocked. This build executes reviewed browser cases and merges selected local revisions into isolated regression branches; it does not merge into source branches or publish reports. Codex chat uses the allowance of the connected user.
 
 ## Verification
 

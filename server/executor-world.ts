@@ -1,3 +1,5 @@
+import { personalCall } from "./team-link";
+import { personalFlow, type FlowAccount } from "./personal-flow";
 import { writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -167,7 +169,7 @@ export function permittedOperation(
 export class FixtureBlock extends Error {}
 type Browser = Awaited<ReturnType<typeof openBrowser>>;
 export class ExecutorWorld {
-  readonly project = new ProjectFixture(() => this.save());
+  readonly project: ProjectFixture;
   private atlas?: AtlasFixtures;
   private reader?: Browser;
   private app: Partial<Record<Role, Page>> = {};
@@ -189,7 +191,24 @@ export class ExecutorWorld {
     private dir: string,
     private signal: AbortSignal,
     private launch: typeof openBrowser,
-  ) {}
+    userId = "owner",
+  ) {
+    let account: FlowAccount | undefined;
+    this.project =
+      userId === "owner"
+        ? new ProjectFixture(() => this.save())
+        : new ProjectFixture(
+            () => this.save(),
+            async (...args) => {
+              account ??= (await personalCall(userId, {
+                kind: "fixtures",
+              })) as FlowAccount;
+              return personalFlow(account, args);
+            },
+            undefined,
+            () => account?.uid,
+          );
+  }
   get inventory() {
     return {
       flow: this.project.ledger,

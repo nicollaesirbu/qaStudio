@@ -1,3 +1,5 @@
+import { headlessTarget } from "./headless-target";
+import { isMember } from "./team-policy";
 import { executionTables, workbook } from "./execution-report";
 import {
   loginBrowser,
@@ -69,7 +71,7 @@ export function executionRoutes(
     "/api/projects/:project/executions",
     async (req: any, reply: any) => {
       await membership(req, req.params.project);
-      if (req.actor.id !== "owner")
+      if (req.actor.id !== "owner" && !isMember(req.actor.id))
         fail(
           403,
           "Browser execution currently requires the local owner connection.",
@@ -81,6 +83,11 @@ export function executionRoutes(
       } catch (e: any) {
         fail(400, e.message);
       }
+      if (
+        isMember(req.actor.id) &&
+        target !== headlessTarget(req.params.project)
+      )
+        fail(403, "Use the configured project target.");
       const [previous] = await query(
         "SELECT * FROM browser_executions WHERE user_id=$1 AND request_key=$2",
         [req.actor.id, b.requestKey],

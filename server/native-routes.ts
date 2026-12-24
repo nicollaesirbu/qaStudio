@@ -1,3 +1,4 @@
+import { isMember } from "./team-policy";
 import { queueNativeAnalysis, analysisTerminal } from "./native-analysis";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -19,7 +20,7 @@ export function nativeRoutes(
     throw Object.assign(Error(message), { statusCode: code });
   };
   const owner = (req: any) => {
-    if (req.actor.id !== "owner")
+    if (req.actor.id !== "owner" && !isMember(req.actor.id))
       fail(403, "Native execution requires the Mac owner's connection.");
   };
   const owned = async (req: any) => {
@@ -89,6 +90,14 @@ export function nativeRoutes(
         "SELECT * FROM mobile_jobs WHERE id=$1 AND user_id=$2 AND project=$3",
         [request.preparationJobId, req.actor.id, req.params.project],
       );
+      if (
+        isMember(req.actor.id) &&
+        request.deviceId !==
+          prep?.config?.[
+            request.platform === "IOS" ? "iosDeviceId" : "androidDeviceId"
+          ]
+      )
+        fail(403, "Only the device configured by the owner is available.");
       const p = prep?.report?.platforms?.[request.platform.toLowerCase()];
       if (
         !prep?.preparation_id ||

@@ -1,3 +1,5 @@
+import { isMember } from "./team-policy";
+import { personalCall } from "./team-link";
 import { spawn, execFile } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
@@ -23,6 +25,16 @@ export function childEnv() {
   return result;
 }
 export async function codexStatus(userId: string) {
+  if (isMember(userId)) {
+    const session = await personalCall(userId, { kind: "status" }).catch(
+      () => null,
+    );
+    return {
+      available: !!session?.provider,
+      provider: session?.provider as "codex" | "claude" | undefined,
+      reason: "Connect your own account in Connections.",
+    };
+  }
   if (userId !== "owner" || process.env.CODEX_LOCAL_ENABLED !== "true")
     return {
       available: false,

@@ -15,17 +15,9 @@ const defaults = {
   androidAppId: "",
   iosAppId: "",
 };
-async function api(path: string, body?: unknown) {
-  const response = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const value = await response.json();
-  if (!response.ok) throw Error(value.error || "Request failed.");
-  return value;
-}
+import { api as api, useAccess } from "./workspace";
 export function MobileRegression({ project }: { project: string }) {
+  const access = useAccess();
   const [config, setConfig] = useState(defaults),
     [loaded, setLoaded] = useState(false),
     [saved, setSaved] = useState(false),
@@ -120,112 +112,122 @@ export function MobileRegression({ project }: { project: string }) {
       )}
       <details open={!saved}>
         <summary>JM3 repository and machine configuration</summary>
-        <p>
-          Use a dedicated local jb-match3 checkout. Preparation fetches the
-          configured remote, switches this checkout to a new candidate branch
-          and merges the source. Android and iOS builds use the framework's
-          separate clones. Existing source branch pointers are preserved.
-        </p>
-        <form
-          className="case-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(async () => {
-              const value = await api(
-                `/projects/${project}/mobile-config`,
-                config,
-              );
-              setConfig(value);
-              setSaved(true);
-            });
-          }}
-        >
-          {(
-            [
+        {access.team && (
+          <p>
+            Ask the owner to configure the machine and device IDs. You can only
+            run on configured devices.
+          </p>
+        )}
+        <fieldset disabled={access.team}>
+          <p>
+            Use a dedicated local jb-match3 checkout. Preparation fetches the
+            configured remote, switches this checkout to a new candidate branch
+            and merges the source. Android and iOS builds use the framework's
+            separate clones. Existing source branch pointers are preserved.
+          </p>
+          <form
+            className="case-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(async () => {
+                const value = await api(
+                  `/projects/${project}/mobile-config`,
+                  config,
+                );
+                setConfig(value);
+                setSaved(true);
+              });
+            }}
+          >
+            {(
               [
-                "localPath",
-                "JM3 repository path",
-                "/absolute/path/to/jb-match3",
-              ],
-              ["baseBranch", "Mobile base branch", "qaAutomation"],
-              ["sourceBranch", "Mobile merge source", "pre-release"],
-              ["remote", "Git remote", "origin"],
-              [
-                "unityPath",
-                "Unity executable (optional override)",
-                "/Applications/Unity/Hub/Editor/version/Unity.app/Contents/MacOS/Unity",
-              ],
-              [
-                "iosHost",
-                "Mac LAN host embedded in iOS build (optional override)",
-                "Reachable Mac LAN IP or verified hostname",
-              ],
-              ["altHost", "AltTester server host", "127.0.0.1"],
-              [
-                "androidDeviceId",
-                "Android serial (optional)",
-                "Required if multiple devices are available",
-              ],
-              [
-                "iosDeviceId",
-                "iOS UDID (optional)",
-                "Required if multiple USB devices are available",
-              ],
-              [
-                "androidAppId",
-                "Android AltTester registration ID (optional)",
-                "Choose the intended device's current app ID",
-              ],
-              [
-                "iosAppId",
-                "iOS AltTester registration ID (optional)",
-                "Choose the intended device's current app ID",
-              ],
-            ] as const
-          ).map(([key, label, placeholder]) => (
-            <label key={key}>
-              {label}
-              <input
-                disabled={!loaded || busy}
-                required={[
+                [
                   "localPath",
-                  "baseBranch",
-                  "sourceBranch",
-                  "remote",
-                  "altHost",
-                ].includes(key)}
-                value={config[key]}
-                placeholder={placeholder}
-                onChange={(e) => edit(key, e.target.value)}
+                  "JM3 repository path",
+                  "/absolute/path/to/jb-match3",
+                ],
+                ["baseBranch", "Mobile base branch", "qaAutomation"],
+                ["sourceBranch", "Mobile merge source", "pre-release"],
+                ["remote", "Git remote", "origin"],
+                [
+                  "unityPath",
+                  "Unity executable (optional override)",
+                  "/Applications/Unity/Hub/Editor/version/Unity.app/Contents/MacOS/Unity",
+                ],
+                [
+                  "iosHost",
+                  "Mac LAN host embedded in iOS build (optional override)",
+                  "Reachable Mac LAN IP or verified hostname",
+                ],
+                ["altHost", "AltTester server host", "127.0.0.1"],
+                [
+                  "androidDeviceId",
+                  "Android serial (optional)",
+                  "Required if multiple devices are available",
+                ],
+                [
+                  "iosDeviceId",
+                  "iOS UDID (optional)",
+                  "Required if multiple USB devices are available",
+                ],
+                [
+                  "androidAppId",
+                  "Android AltTester registration ID (optional)",
+                  "Choose the intended device's current app ID",
+                ],
+                [
+                  "iosAppId",
+                  "iOS AltTester registration ID (optional)",
+                  "Choose the intended device's current app ID",
+                ],
+              ] as const
+            ).map(([key, label, placeholder]) => (
+              <label key={key}>
+                {label}
+                <input
+                  disabled={!loaded || busy}
+                  required={[
+                    "localPath",
+                    "baseBranch",
+                    "sourceBranch",
+                    "remote",
+                    "altHost",
+                  ].includes(key)}
+                  value={config[key]}
+                  placeholder={placeholder}
+                  onChange={(e) => edit(key, e.target.value)}
+                />
+              </label>
+            ))}
+            <label>
+              AltTester server port
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={config.altPort}
+                onChange={(e) => edit("altPort", Number(e.target.value))}
               />
             </label>
-          ))}
-          <label>
-            AltTester server port
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              value={config.altPort}
-              onChange={(e) => edit("altPort", Number(e.target.value))}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={config.altSecure}
-              onChange={(e) => edit("altSecure", e.target.checked)}
-            />{" "}
-            AltTester uses secure WebSocket
-          </label>
-          <p>
-            Existing ignored preparation settings and runtime appsettings remain
-            in the checkout. Signing and Cloudflare credentials are never
-            entered here. Optional overrides take precedence; an empty field
-            preserves framework configuration.
-          </p>
-          <button disabled={!loaded || busy}>Save mobile configuration</button>
-        </form>
+            <label>
+              <input
+                type="checkbox"
+                checked={config.altSecure}
+                onChange={(e) => edit("altSecure", e.target.checked)}
+              />{" "}
+              AltTester uses secure WebSocket
+            </label>
+            <p>
+              Existing ignored preparation settings and runtime appsettings
+              remain in the checkout. Signing and Cloudflare credentials are
+              never entered here. Optional overrides take precedence; an empty
+              field preserves framework configuration.
+            </p>
+            <button disabled={!loaded || busy}>
+              Save mobile configuration
+            </button>
+          </form>
+        </fieldset>
       </details>
       {saved && (
         <p className="muted">

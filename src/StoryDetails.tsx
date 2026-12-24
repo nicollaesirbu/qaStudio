@@ -1,3 +1,4 @@
+import { useAccess } from "./workspace";
 import { Fragment } from "react";
 import { executionCommand } from "../execution-command";
 import { BrowserResults } from "./BrowserChat";
@@ -85,6 +86,7 @@ export function StoryDetails({
   openAgent,
   newCase,
 }: DetailProps) {
+  const { ai, viewer, team, can } = useAccess();
   const key = project + "/" + story.id + "/" + stage,
     base = "/projects/" + project,
     scope = "?storyId=" + encodeURIComponent(story.id);
@@ -166,6 +168,12 @@ export function StoryDetails({
     }
   }
   function send() {
+    if (viewer) return;
+    if (stage === "executor" && executionCommand(draft) && !can("execute")) {
+      setError("Ask the owner to enable browser execution for this project.");
+      return;
+    }
+
     if (
       !draft.trim() ||
       busy ||
@@ -214,6 +222,7 @@ export function StoryDetails({
           </h3>
           <button
             className="link"
+            disabled={viewer && stage === "analysis"}
             onClick={() =>
               stage === "analysis" ? newCase(story.id) : openAgent(stage)
             }
@@ -311,7 +320,7 @@ export function StoryDetails({
                       <input
                         type="checkbox"
                         checked={c.needsClarification}
-                        disabled={busy}
+                        disabled={busy || viewer}
                         onChange={(e) => {
                           const needsClarification = e.target.checked;
                           void act(async () => {
@@ -415,7 +424,9 @@ export function StoryDetails({
                     {m.role === "user"
                       ? "You"
                       : m.role === "assistant"
-                        ? "Codex"
+                        ? m.ai_configuration?.model?.startsWith("claude")
+                          ? "Claude API"
+                          : "Codex"
                         : "Status"}
                   </small>
                   <AIConfigurationBadge value={m.ai_configuration} />
@@ -478,7 +489,7 @@ export function StoryDetails({
             <small role="status">Request {r.state}</small>
             <button
               className="link"
-              disabled={busy}
+              disabled={busy || viewer}
               onClick={() =>
                 void act(async () => {
                   await api("/runs/" + r.id + "/cancel", {});
@@ -508,7 +519,10 @@ export function StoryDetails({
         >
           {stage === "executor" && executionCommand(draft) && (
             <small>
-              Runs eligible cases in isolated browsers. Codex receives page
+              {can("execute")
+                ? ""
+                : "Ask the owner to enable browser execution. "}
+              Runs eligible cases in isolated browsers. {ai} receives page
               observations and masked screenshots. Flow Dev setup can create
               temporary tasks and Wiki pages and remove owned fixtures after the
               run.
@@ -519,7 +533,7 @@ export function StoryDetails({
               ref={composer}
               rows={2}
               maxLength={8000}
-              disabled={busy}
+              disabled={busy || viewer}
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
@@ -558,16 +572,25 @@ export function StoryDetails({
               onChange={(e) => setProvider(e.target.value)}
             >
               <option value="auto">
-                {codex ? "Auto / Codex CLI" : "Auto / offline"}
+                {codex
+                  ? team
+                    ? "Auto / " + ai
+                    : "Auto / Codex CLI"
+                  : "Auto / offline"}
               </option>
-              <option value="codex" disabled={!codex}>
+              {ai === "Claude API" && (
+                <option value="claude">Claude API</option>
+              )}
+              <option value="codex" disabled={!codex || ai === "Claude API"}>
                 Codex CLI
               </option>
             </select>
             <small>
               {codex
                 ? "Shift + Enter for a new line"
-                : "Connect Codex to receive replies"}
+                : team
+                  ? "Choose your AI account in Connections"
+                  : "Connect Codex to receive replies"}
             </small>
           </div>
         </form>

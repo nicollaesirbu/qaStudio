@@ -1,3 +1,5 @@
+import { repositoryPath } from "./automation-git";
+import { isMember } from "./team-policy";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -54,7 +56,7 @@ export function automationRoutes(
   };
   async function owner(req: any, project: string) {
     await membership(req, project);
-    if (req.actor.id !== "owner")
+    if (req.actor.id !== "owner" && !isMember(req.actor.id))
       fail(
         403,
         "Automation repository access currently requires the local owner.",
@@ -93,6 +95,11 @@ export function automationRoutes(
       })
       .strict()
       .parse(req.body);
+    if (isMember(req.actor.id)) {
+      b.localPath = repositoryPath(req.actor.id, req.params.project);
+      b.baseBranch = "main";
+      b.remoteUrl = "";
+    }
     let remote: string | null = null;
     if (b.remoteUrl) {
       try {
@@ -239,6 +246,8 @@ export function automationRoutes(
     return updated;
   });
   app.post("/api/automations/:id/push", async (req: any) => {
+    if (isMember(req.actor.id))
+      fail(403, "Remote publication requires the local owner.");
     const r = await job(req);
     z.object({ publicationReviewed: z.literal(true) })
       .strict()

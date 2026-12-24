@@ -1,3 +1,4 @@
+import { useAccess } from "./workspace";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./Icons";
 import { api, names, type Agent } from "./workspace";
@@ -248,6 +249,7 @@ function StoryCard({
   );
 }
 export function StoryBoard(props: Props) {
+  const { viewer } = useAccess();
   const { project } = props,
     [list, setList] = useState<Row[]>([]),
     [loaded, setLoaded] = useState(false),
@@ -317,6 +319,7 @@ export function StoryBoard(props: Props) {
         <button
           className="btn primary"
           aria-expanded={adding}
+          disabled={viewer}
           onClick={() => {
             setAdding(!adding);
             setImportError("");

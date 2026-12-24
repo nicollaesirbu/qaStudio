@@ -1,3 +1,4 @@
+import { useAccess } from "./workspace";
 import { api, type Agent } from "./workspace";
 
 export function ClearContext({
@@ -19,11 +20,12 @@ export function ClearContext({
   act: (fn: () => Promise<void>) => Promise<void>;
   onCleared: () => void;
 }) {
+  const { viewer } = useAccess();
   return (
     <button
       type="button"
       className="clearContext"
-      disabled={busy || pending || !lastMessageId}
+      disabled={viewer || busy || pending || !lastMessageId}
       title={
         pending
           ? "Wait for the active request or test run to finish"

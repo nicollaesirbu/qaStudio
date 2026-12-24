@@ -1,12 +1,17 @@
+import { useAccess } from "./workspace";
 import { useState } from "react";
 import { Regression } from "./Regression";
 import { MobileRegression } from "./MobileRegression";
 export function RegressionWorkspace({ project }: { project: string }) {
-  const [mode, setMode] = useState(project === "JM3" ? "mobile" : "web");
+  const { can } = useAccess();
+  const [mode, setMode] = useState(
+    can("mobile") && (project === "JM3" || !can("regress")) ? "mobile" : "web",
+  );
   return (
     <>
       <div className="inline" role="group" aria-label="Regression platform">
         <button
+          disabled={!can("regress")}
           className={mode === "web" ? "" : "secondary"}
           aria-pressed={mode === "web"}
           onClick={() => setMode("web")}
@@ -14,6 +19,7 @@ export function RegressionWorkspace({ project }: { project: string }) {
           Web / Playwright
         </button>
         <button
+          disabled={!can("mobile")}
           className={mode === "mobile" ? "" : "secondary"}
           aria-pressed={mode === "mobile"}
           onClick={() => setMode("mobile")}

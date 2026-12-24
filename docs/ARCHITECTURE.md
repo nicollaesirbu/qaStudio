@@ -2,6 +2,8 @@
 
 ## Current implementation: local pilot 0.6
 
+Version 0.17 adds [team access](TEAM_ACCESS.md) to this deployment. Both entry points render the same React application. The separate listener validates invitations, browser sessions and the requested workspace operation before dispatch to the existing Fastify routes with a short-lived internal identity. Requests cannot supply an owner cookie or choose their user. Project membership, role, operation grants and row ownership are checked on the server. Workers use a private Unix socket for each active personal session. Disconnected or unauthorized work cannot fall back to the owner. The owner manages durable per-project grants in `team_accounts`.
+
 One Mac runs the web/API process, a separate general worker, web regression, mobile preparation and native execution services and a dedicated PostgreSQL 17 instance with pgvector. The browser is the application client; there is no per-tester desktop client. Interactive target-site login opens Chrome on the host Mac, which currently limits that feature to its local owner.
 
 ```mermaid
@@ -134,7 +136,7 @@ Browser authentication is separate from QA Studio authentication. Saved target-s
 
 ## Retrieval: current behavior and target design
 
-Current retrieval embeds imported issue content with `Xenova/multilingual-e5-small`. Searches reread the owner's imported source candidates through Flow before updating vectors and ranking a small result set. Browser planning currently uses the chosen saved case and initial DOM, not an automatic RAG search. Chat receives recent conversation, explicitly selected/read Flow sources and, for Test Executor, bounded recent execution observations.
+Current retrieval embeds imported issue content with `Xenova/multilingual-e5-small`. Searches reread the current user’s imported source candidates through Flow before updating vectors and ranking a small result set. Browser planning currently uses the chosen saved case and initial DOM, not an automatic RAG search. Chat receives recent conversation, explicitly selected/read Flow sources and, for Test Executor, bounded recent execution observations.
 
 For thousands of cases, use a durable incremental synchronization cursor or supported change feed, structured filters before semantic ranking, exact retrieval by ID/revision and a rebuildable vector index. Authorization must be enforced before context reaches a model. Store index revision and content revision separately; invalidated vectors must not make stale case text appear authoritative. Benchmark relevance, permission isolation, revision freshness and latency before choosing additional infrastructure. These capabilities are planned, not implemented.
 

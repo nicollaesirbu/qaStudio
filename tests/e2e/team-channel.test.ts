@@ -7,9 +7,13 @@ import { join } from "node:path";
 import { connect, type AddressInfo, type Socket } from "node:net";
 import { createServer } from "node:tls";
 import { chromium, expect } from "@playwright/test";
-import { portal } from "../../server/team-portal";
+import { teamDatabase } from "./support/team";
 
-test("The verified page can redeem an invitation, connect and chat when later HTTP writes receive plain 401", async () => {
+test("The verified page can redeem an invitation, connect and chat when later HTTP writes receive plain 401", async (t) => {
+  const { buildApp } = await teamDatabase(t);
+  const { portal } = await import("../../server/team-portal");
+  const studio = await buildApp();
+  await studio.ready();
   const email = "member@example.test";
   let site = "",
     calls = 0,
@@ -27,6 +31,7 @@ test("The verified page can redeem an invitation, connect and chat when later HT
         disposed++;
       },
     }),
+    studio,
   );
   const dir = await mkdtemp(join(tmpdir(), "qa-team-tls-"));
   const sockets = new Set<Socket>();
@@ -114,10 +119,18 @@ test("The verified page can redeem an invitation, connect and chat when later HT
           .getByRole("button", { name: "Connect Codex", exact: true })
           .click();
         await expect(page.getByText("Codex · Connected")).toBeVisible();
-        await page.getByLabel("Message").fill("Test case");
+        await page
+          .getByRole("button", { name: "Test Analysis", exact: true })
+          .click();
+        await page.getByLabel("Message", { exact: true }).fill("Test case");
         await page.getByText("Send message").click();
-        await expect(page.getByText("Private reply")).toBeVisible();
+        await expect(page.getByText("Private reply")).toBeVisible({
+          timeout: 12000,
+        });
         await page.reload();
+        await page
+          .getByRole("button", { name: "Test Analysis", exact: true })
+          .click();
         await expect(page.getByText("Private reply")).toBeVisible();
         expect(channels).toBe(2);
         expect(calls).toBe(1);
@@ -136,6 +149,7 @@ test("The verified page can redeem an invitation, connect and chat when later HT
     }
   } finally {
     await app.close();
+    await studio.close();
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -1,3 +1,4 @@
+import { jobAllowed } from "./team-link";
 import { runConfigured } from "./ai-settings";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -72,17 +73,10 @@ export async function recoverNativeAnalyses() {
     "UPDATE native_analyses SET state='interrupted',reason='Analysis worker heartbeat expired. No AI request was replayed; retry explicitly.',finished_at=now(),updated_at=now() WHERE state='running' AND updated_at<now()-interval '30 seconds' RETURNING id",
   );
 }
-export async function nativeAnalysisTick(
-  deps: { status: typeof codexStatus; run: typeof runCodex } = {
-    status: codexStatus,
-    run: (
-      prompt: string,
-      signal: AbortSignal,
-      command?: string,
-      images: string[] = [],
-    ) => runConfigured(prompt, signal, "failure", images),
-  },
-) {
+export async function nativeAnalysisTick(deps?: {
+  status: typeof codexStatus;
+  run: typeof runCodex;
+}) {
   const c = await db.connect();
   let job: any;
   try {
@@ -120,10 +114,14 @@ export async function nativeAnalysisTick(
   controllers.add(controller);
   let pulseBusy = false;
   const allowed = async () =>
+    (await jobAllowed(
+      { ...job.source.run, created_at: job.created_at },
+      "mobile",
+    )) &&
     !!(
       await query(
-        "SELECT 1 FROM native_analyses a JOIN native_runs r ON r.id=a.run_id JOIN users u ON u.id=r.user_id JOIN memberships m ON m.user_id=u.id AND m.project=r.project WHERE a.id=$1 AND a.state='running' AND u.active AND u.id='owner' AND m.role='lead' AND r.state=ANY($2) AND a.revision=(SELECT max(ordinal) FROM native_attempts WHERE run_id=r.id)",
-        [job.id, analysisTerminal],
+        "SELECT 1 FROM native_analyses a JOIN native_runs r ON r.id=a.run_id JOIN users u ON u.id=r.user_id JOIN memberships m ON m.user_id=u.id AND m.project=r.project WHERE a.id=$1 AND a.state='running' AND u.active AND u.id=$3 AND m.role='lead' AND r.state=ANY($2) AND a.revision=(SELECT max(ordinal) FROM native_attempts WHERE run_id=r.id)",
+        [job.id, analysisTerminal, job.source.run.user_id],
       )
     ).length;
   const pulse = setInterval(async () => {
@@ -150,13 +148,13 @@ export async function nativeAnalysisTick(
   try {
     if (!(await allowed()))
       throw Error("Analysis no longer authorized or current.");
-    const status = await deps.status(job.source.run.user_id);
+    const status = await (deps?.status ?? codexStatus)(job.source.run.user_id);
     if (!(await allowed()))
       throw Error("Analysis no longer authorized or current.");
     if (!status.available) {
       await finish(
         "unavailable",
-        "Codex CLI is unavailable or not signed in for the Mac owner. No fallback or automatic retry was made.",
+        "The selected AI provider is unavailable. No fallback or automatic retry was made.",
       );
       return true;
     }
@@ -164,6 +162,11 @@ export async function nativeAnalysisTick(
       job.source,
       job.id,
     );
+    if ("provider" in status)
+      input.provider =
+        status.provider === "claude"
+          ? "Claude API (personal)"
+          : "Codex (personal)";
     await query(
       "UPDATE native_analyses SET input=$2 WHERE id=$1 AND state='running'",
       [job.id, JSON.stringify(input)],
@@ -174,12 +177,20 @@ export async function nativeAnalysisTick(
       );
     if (!(await allowed()))
       throw Error("Analysis no longer authorized or current.");
-    const answer = await deps.run(
-      nativeAnalysisPrompt(input),
-      controller.signal,
-      undefined,
-      imagePaths,
-    );
+    const answer = deps
+      ? await deps.run(
+          nativeAnalysisPrompt(input),
+          controller.signal,
+          undefined,
+          imagePaths,
+        )
+      : await runConfigured(
+          job.source.run.user_id,
+          nativeAnalysisPrompt(input),
+          controller.signal,
+          "failure",
+          imagePaths,
+        );
     await query("UPDATE native_analyses SET ai_configuration=$2 WHERE id=$1", [
       job.id,
       answer.configuration ?? null,

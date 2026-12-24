@@ -1,7 +1,9 @@
+import { App } from "./main";
+import { installTeamChannel } from "./workspace";
 import { CodexSignInGuide } from "./CodexSignIn";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { names } from "./workspace";
+
 import { teamConnection, type ChannelStatus } from "./team-channel";
 import { EmailVerificationRequired, MissingSession } from "./team-api";
 import { Brand } from "./Icons";
@@ -9,32 +11,47 @@ import "./style.css";
 import "./stories.css";
 import "./team.css";
 
-const roles = { ...names, failure: "Failure Analysis" };
-type Role = keyof typeof roles;
 type Session = {
   email: string;
+  workspace?: boolean;
+  flow?: boolean;
   connected: boolean;
   pending: boolean;
   provider?: "codex" | "claude";
   code?: string;
   error: string;
-  conversations: Partial<Record<Role, { role: string; body: string }[]>>;
 };
 function Team() {
   const [channel, setChannel] = useState<ChannelStatus>("Connecting");
   const [teamApi] = useState(() => teamConnection(setChannel));
+  useEffect(
+    () =>
+      installTeamChannel(
+        async (action, body) => {
+          try {
+            return await teamApi(action, body);
+          } catch (e) {
+            if (e instanceof EmailVerificationRequired) {
+              setVerify(true);
+              setError(e.message);
+            }
+            if (
+              e instanceof Error &&
+              /Join with a fresh invitation/.test(e.message)
+            )
+              setSession(null);
+            throw e;
+          }
+        },
+        (e) => setError(e.message),
+      ),
+    [teamApi],
+  );
   const [session, setSession] = useState<Session | null>();
   const [verify, setVerify] = useState(false);
   const [error, setError] = useState("");
-  const [agent, setAgent] = useState<Role>("analysis");
-  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const last = useRef(0);
-  const end = useRef<HTMLDivElement>(null);
-  const messages = session?.conversations[agent];
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
-  }, [messages?.length, agent, session?.pending]);
   async function checkAccess() {
     const n = ++last.current;
     try {
@@ -49,7 +66,6 @@ function Team() {
         setSession(null);
         setVerify(false);
         setError("");
-        setDraft("");
       } else {
         setVerify(true);
         setError(
@@ -76,7 +92,6 @@ function Team() {
     try {
       const data = await teamApi(path, body);
       setSession(path === "logout" ? null : data);
-      if (["logout", "disconnect", "chat"].includes(path)) setDraft("");
     } catch (e: any) {
       setVerify(e instanceof EmailVerificationRequired);
       setError(
@@ -88,31 +103,28 @@ function Team() {
       setBusy(false);
     }
   }
-  return (
-    <main className="teamPage">
+  const panel = (
+    <div className="teamPage">
       <div className="teamBar">
-        <Brand />
+        {!session?.workspace && <Brand />}
         <small aria-label="Workspace connection">{channel}</small>
-        {session && (
-          <>
-            <span>{session.email}</span>
-            <button disabled={busy || verify} onClick={() => submit("logout")}>
-              Sign out
-            </button>
-          </>
-        )}
+        {session && <span>{session.email}</span>}
       </div>
       <div className="teamPanel">
         <small>TEAM ACCESS · TEMPORARY SESSION</small>
-        <h1>{session?.connected ? roles[agent] : "QA agent workspace"}</h1>
+        {session?.workspace ? (
+          <h2>Personal accounts</h2>
+        ) : (
+          <h1>QA Studio workspace</h1>
+        )}
         <p>
-          Chat only. Paste the details you want to review. Project data, Flow
-          and device controls stay on the owner’s Mac.
+          Use your own accounts. Your project history stays on the host after
+          sign-out. Only join a host you trust.
         </p>
         {(error || session?.error) && (
           <p role="alert">{error || session?.error}</p>
         )}
-        {verify && (
+        {verify && !session?.workspace && (
           <div className="teamBar">
             <a href="/" target="_blank" rel="noopener noreferrer">
               Verify email in a new tab
@@ -205,7 +217,7 @@ function Team() {
                 disabled={busy || verify}
                 onClick={() => submit("disconnect")}
               >
-                {session.connected ? "Disconnect and erase chats" : "Cancel"}
+                {session.connected ? "Disconnect AI" : "Cancel"}
               </button>
             </div>
             {session.provider === "codex" &&
@@ -213,70 +225,91 @@ function Team() {
               session.code && <CodexSignInGuide code={session.code} />}
           </>
         )}
-        {session?.connected && (
-          <>
-            <div className="teamRoles">
-              {(Object.keys(roles) as Role[]).map((role) => (
-                <button
-                  key={role}
-                  disabled={busy || verify || session.pending}
-                  aria-pressed={agent === role}
-                  onClick={() => {
-                    setAgent(role);
-                    setDraft("");
-                  }}
-                >
-                  {roles[role]}
-                </button>
-              ))}
-            </div>
-            <div className="teamChat" aria-live="polite">
-              {messages?.map((m, i) => (
-                <div key={i}>
-                  <small>{m.role === "user" ? "YOU" : roles[agent]}</small>
-                  <p>{m.body}</p>
-                </div>
-              ))}
-              {session.pending && <p>Waiting for a reply…</p>}
-              <div ref={end} />
-            </div>
+        {session?.workspace && (
+          <div className="teamChoices">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void submit("chat", { agent, message: draft });
+                const token = new FormData(e.currentTarget).get("flow");
+                e.currentTarget.reset();
+                void submit("flow", { token });
               }}
             >
-              <label>
-                Message
-                <textarea
-                  rows={4}
-                  maxLength={8000}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Describe a scenario. Leave out credentials and personal data."
-                />
-              </label>
-              <div className="teamBar">
-                <button
-                  disabled={busy || verify || session.pending || !draft.trim()}
-                >
-                  Send message
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    busy || verify || session.pending || !messages?.length
-                  }
-                  onClick={() => submit("clear", { agent })}
-                >
-                  Clear context
-                </button>
-              </div>
+              <h2>Flow {session.flow ? "· Connected" : ""}</h2>
+              {session.flow ? (
+                <>
+                  <p>
+                    Signed in as {session.email}. The CLI verifies this identity
+                    before reading requirements.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy || verify}
+                    onClick={() => submit("flow", { token: null })}
+                  >
+                    Disconnect Flow
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Create a{" "}
+                    <a
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href="https://intra-hub-dev.web.app/settings?section=api-tokens"
+                    >
+                      personal Flow API token
+                    </a>{" "}
+                    for {session.email}. The token stays in memory for this
+                    session. Never paste it in chat.
+                  </p>
+                  <label>
+                    Flow API token
+                    <input
+                      type="password"
+                      name="flow"
+                      required
+                      autoComplete="off"
+                    />
+                  </label>
+                  <button disabled={busy || verify}>Connect Flow</button>
+                </>
+              )}
             </form>
-          </>
+          </div>
         )}
       </div>
-    </main>
+    </div>
+  );
+  if (!session?.workspace) return panel;
+  return (
+    <>
+      <App
+        team={{
+          connections: panel,
+          provider: session.provider,
+          connected: session.connected,
+          flow: !!session.flow,
+          logout: () => void submit("logout"),
+        }}
+      />
+      {(verify || error) && (
+        <div className="teamWarning">
+          <span>{error}</span>
+          {verify ? (
+            <>
+              <a href="/" target="_blank" rel="noopener noreferrer">
+                Verify email in a new tab
+              </a>
+              <button onClick={checkAccess}>Check access</button>
+            </>
+          ) : (
+            <button onClick={() => setError("")}>Dismiss</button>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 createRoot(document.getElementById("root")!).render(<Team />);

@@ -1,3 +1,4 @@
+import { jobAllowed } from "./team-link";
 import { runConfigured } from "./ai-settings";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -155,7 +156,7 @@ export async function automationTick() {
   const abort = new AbortController();
   controller = abort;
   const allowed = async () =>
-    job.user_id === "owner" &&
+    (await jobAllowed(job, "automate")) &&
     !!(
       await query(
         "SELECT 1 FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.active AND u.id=$1 AND m.project=$2",
@@ -199,8 +200,7 @@ export async function automationTick() {
     );
   }
   try {
-    if (!(await allowed()))
-      throw Error("Local owner authorization unavailable.");
+    if (!(await allowed())) throw Error("Project authorization unavailable.");
     const source = await loadAutomationSource(
       job.user_id,
       job.project,
@@ -213,8 +213,9 @@ export async function automationTick() {
       throw Error("Passed evidence changed. Create a new automation job.");
     if (job.state === "queued") {
       if (!(await codexStatus(job.user_id)).available)
-        throw Error("Codex CLI is not connected.");
+        throw Error("No AI provider is connected.");
       const answer = await runConfigured(
+        job.user_id,
         recommendationPrompt(source.execution),
         abort.signal,
         "automation",
@@ -227,7 +228,7 @@ export async function automationTick() {
       try {
         recommendation = recommendationSchema.parse(JSON.parse(answer.text));
       } catch {
-        throw Error("Codex recommendation was invalid; no tests generated.");
+        throw Error("AI recommendation was invalid. No tests generated.");
       }
       const repo = job.repository;
       if (!repo) throw Error("Repository configuration is missing.");

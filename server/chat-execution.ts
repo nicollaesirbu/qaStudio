@@ -1,3 +1,4 @@
+import { isMember } from "./team-policy";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db, query } from "./db";
@@ -20,7 +21,7 @@ export async function queueChatExecution(
   story: string,
   body: unknown,
 ) {
-  if (user !== "owner")
+  if (user !== "owner" && !isMember(user))
     throw Object.assign(Error("Only the local owner can run browser tests."), {
       statusCode: 403,
     });
@@ -31,7 +32,7 @@ export async function queueChatExecution(
     throw Object.assign(Error(message), { statusCode: 409 });
   };
   if (!(await codexStatus(user)).available)
-    conflict("Connect Codex CLI before running browser tests.");
+    conflict("Connect your AI provider before running browser tests.");
   const fingerprint = functionalHash([
     project,
     story,

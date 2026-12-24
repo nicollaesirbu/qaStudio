@@ -1,15 +1,6 @@
 import { NativeAnalysis } from "./NativeAnalysis";
 import { useEffect, useState } from "react";
-async function api(path: string, body?: unknown) {
-  const r = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const value = await r.json();
-  if (!r.ok) throw Error(value.error || "Request failed.");
-  return value;
-}
+import { api as api, useAccess } from "./workspace";
 export function NativeRuns({
   project,
   preparations,
@@ -17,6 +8,7 @@ export function NativeRuns({
   project: string;
   preparations: any[];
 }) {
+  const access = useAccess();
   const [platform, setPlatform] = useState("Android"),
     [preparation, setPreparation] = useState(""),
     [device, setDevice] = useState(""),
@@ -70,6 +62,13 @@ export function NativeRuns({
     }
   }
   const selectedPrep = ready.find((p) => p.id === preparation);
+  const approvedDevice =
+    selectedPrep?.config?.[
+      platform === "IOS" ? "iosDeviceId" : "androidDeviceId"
+    ] ?? "";
+  useEffect(() => {
+    if (access.team) setDevice(approvedDevice);
+  }, [access.team, approvedDevice, platform, preparation]);
   return (
     <section className="panel regression native-regression">
       <h2>Mobile / Unity regression</h2>
@@ -159,6 +158,7 @@ export function NativeRuns({
           Device serial / UDID
           <input
             required
+            readOnly={access.team}
             value={device}
             pattern="[A-Za-z0-9_.:-]+"
             onChange={(e) => {

@@ -1,16 +1,8 @@
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useState, useEffect } from "react";
-async function api(path: string, body?: unknown) {
-  const r = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error);
-  return data;
-}
+import { api as api, useAccess } from "./workspace";
 export function Automation({ project }: { project: string }) {
+  const access = useAccess();
   const [jobs, setJobs] = useState<any[]>([]),
     [executions, setExecutions] = useState<any[]>([]),
     [repo, setRepo] = useState<any>(),
@@ -92,61 +84,87 @@ export function Automation({ project }: { project: string }) {
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
       )}
-      <details open={!repo}>
-        <summary>Repository configuration</summary>
-        <p>
-          Choose an empty directory or a compatible QA Studio automation
-          repository. Existing frameworks such as IntraHubAutomation need their
-          native adapter; they are not modified by this adapter.
-        </p>
-        <form
-          className="case-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(async () => {
-              setRepo(
-                await api("/projects/" + project + "/automation-repository", {
-                  localPath: path,
-                  baseBranch: base,
-                  remoteUrl: remote,
-                }),
-              );
-            });
-          }}
-        >
-          <label>
-            Local automation repository
-            <input
-              required
-              disabled={!repoReady}
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              placeholder="/absolute/path/to/generated-tests"
-            />
-          </label>
-          <div className="controls">
+      {access.team ? (
+        <div className="inline">
+          <p>
+            Use an isolated repository for your project on this host. Remote
+            push is disabled.
+          </p>
+          {!repo && (
+            <button
+              disabled={!repoReady || busy}
+              onClick={() =>
+                act(async () =>
+                  setRepo(
+                    await api(
+                      "/projects/" + project + "/automation-repository",
+                      { localPath: "managed" },
+                    ),
+                  ),
+                )
+              }
+            >
+              Create personal repository
+            </button>
+          )}
+        </div>
+      ) : (
+        <details open={!repo}>
+          <summary>Repository configuration</summary>
+          <p>
+            Choose an empty directory or a compatible QA Studio automation
+            repository. Existing frameworks such as IntraHubAutomation need
+            their native adapter; they are not modified by this adapter.
+          </p>
+          <form
+            className="case-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(async () => {
+                setRepo(
+                  await api("/projects/" + project + "/automation-repository", {
+                    localPath: path,
+                    baseBranch: base,
+                    remoteUrl: remote,
+                  }),
+                );
+              });
+            }}
+          >
             <label>
-              Base branch
+              Local automation repository
               <input
                 required
-                value={base}
-                onChange={(e) => setBase(e.target.value)}
+                disabled={!repoReady}
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="/absolute/path/to/generated-tests"
               />
             </label>
-            <label>
-              GitHub remote (optional)
-              <input
-                value={remote}
-                onChange={(e) => setRemote(e.target.value)}
-                placeholder="https://github.com/owner/repository"
-              />
-            </label>
-          </div>
-          <button disabled={busy || !repoReady}>
-            Save repository configuration
-          </button>
-        </form>
-      </details>
+            <div className="controls">
+              <label>
+                Base branch
+                <input
+                  required
+                  value={base}
+                  onChange={(e) => setBase(e.target.value)}
+                />
+              </label>
+              <label>
+                GitHub remote (optional)
+                <input
+                  value={remote}
+                  onChange={(e) => setRemote(e.target.value)}
+                  placeholder="https://github.com/owner/repository"
+                />
+              </label>
+            </div>
+            <button disabled={busy || !repoReady}>
+              Save repository configuration
+            </button>
+          </form>
+        </details>
+      )}
       {repo && (
         <p className="muted">
           Destination: {repo.local_path} / Base: {repo.base_branch}
@@ -200,7 +218,6 @@ export function Automation({ project }: { project: string }) {
         all evidence files. Generated code preserves the reviewed assertions.
         Screenshots, credentials and browser sessions are not copied into Git.
       </p>
-      <AIConfigurationBadge value={current.ai_configuration} />
       <h3>Automation history</h3>
       {jobs.map((j) => (
         <button
@@ -236,7 +253,7 @@ export function Automation({ project }: { project: string }) {
           {current.reason && <p className="error">{current.reason}</p>}
           {current.recommendation && (
             <div>
-              <h4>Codex recommendation</h4>
+              <h4>{access.ai} recommendation</h4>
               <p>{current.recommendation.summary}</p>
               <p>Suggested category: {current.recommendation.category}</p>
               <ul>

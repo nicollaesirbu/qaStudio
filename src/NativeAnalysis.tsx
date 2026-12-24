@@ -28,10 +28,10 @@ export function NativeAnalysis({
     <section className="panel native-analysis">
       <h4>AI failure analysis</h4>
       <p>
-        Codex analyzes saved observations after all reruns, including failures
-        that recovered. Bounded logs and up to four saved screenshots are sent
-        to Codex. Suggestions do not change test verdicts or business
-        assertions. Uses the Mac owner's ChatGPT allowance.
+        The connected provider analyzes saved observations after all reruns,
+        including failures that recovered. Bounded logs and up to four saved
+        screenshots are sent to the provider. Suggestions do not change test
+        verdicts or business assertions. Uses the connected AI account.
       </p>
       <button
         disabled={busy || !terminal || !affected || !!active}

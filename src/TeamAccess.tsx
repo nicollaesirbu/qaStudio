@@ -1,3 +1,4 @@
+import { TeamMembers } from "./TeamMembers";
 import { useEffect, useState } from "react";
 import { api } from "./workspace";
 import "./team.css";
@@ -57,9 +58,9 @@ export function TeamAccess() {
       <small>PRIVATE PILOT · CLOUDFLARE</small>
       <h2>Team access</h2>
       <p>
-        Invite testers to use agent chats with their own Codex or Claude API
-        account. Your projects, Flow access, devices and owner login stay
-        private. The tunnel closes after eight hours or when the API stops.
+        Invite colleagues to the QA Studio workspace with personal AI and Flow
+        accounts. Each member keeps a separate project history. Sharing ends
+        after eight hours or when the API stops.
       </p>
       {share?.state === "off" && (
         <>
@@ -127,6 +128,7 @@ export function TeamAccess() {
       {(error || share?.problem) && (
         <p role="alert">{error || share?.problem}</p>
       )}
+      <TeamMembers refresh={share?.url ?? ""} />
     </section>
   );
 }

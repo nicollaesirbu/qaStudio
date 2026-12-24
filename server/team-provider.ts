@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, stat, readdir } from "node:fs/promises";
+import { readFile, mkdir, mkdtemp, rm, stat, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
@@ -62,6 +62,7 @@ export async function anthropic(
   signal: AbortSignal,
   prompt?: string,
   request = fetch,
+  images: string[] = [],
 ) {
   const response = await request(
     "https://api.anthropic.com/v1/" + (prompt ? "messages" : "models/" + model),
@@ -81,7 +82,35 @@ export async function anthropic(
         ? JSON.stringify({
             model,
             max_tokens: 4096,
-            messages: [{ role: "user", content: prompt }],
+            messages: [
+              {
+                role: "user",
+                content: images.length
+                  ? [
+                      ...(await Promise.all(
+                        images.map(async (path) => {
+                          const bytes = await readFile(path);
+                          const media_type =
+                            bytes[0] === 137
+                              ? "image/png"
+                              : bytes[0] === 255
+                                ? "image/jpeg"
+                                : "image/webp";
+                          return {
+                            type: "image",
+                            source: {
+                              type: "base64",
+                              media_type,
+                              data: bytes.toString("base64"),
+                            },
+                          };
+                        }),
+                      )),
+                      { type: "text", text: prompt },
+                    ]
+                  : prompt,
+              },
+            ],
           })
         : undefined,
     },
@@ -111,7 +140,11 @@ export async function anthropic(
 
 export type PersonalProvider = {
   connect: (signal: AbortSignal, show: (code: string) => void) => Promise<void>;
-  answer: (prompt: string, signal: AbortSignal) => Promise<string>;
+  answer: (
+    prompt: string,
+    signal: AbortSignal,
+    images?: string[],
+  ) => Promise<string>;
   dispose: () => Promise<void>;
 };
 export type ProviderFactory = (
@@ -144,7 +177,8 @@ export const personalProvider: ProviderFactory = (credentials) => {
       async connect(signal) {
         await anthropic(credentials.key, signal);
       },
-      answer: (prompt, signal) => anthropic(credentials.key, signal, prompt),
+      answer: (prompt, signal, images) =>
+        anthropic(credentials.key, signal, prompt, fetch, images),
       async dispose() {
         credentials.key = "";
       },
@@ -158,11 +192,12 @@ export const personalProvider: ProviderFactory = (credentials) => {
       home = await mkdtemp(resolve(base, "login-"));
       await login(home, signal, show);
     },
-    async answer(prompt, signal) {
+    async answer(prompt, signal, images = []) {
       if (!home || !(await stat(resolve(home, "auth.json"))).isFile())
         throw Error("Missing login");
-      return (await runCodex(prompt, signal, executable(), [], undefined, home))
-        .text;
+      return (
+        await runCodex(prompt, signal, executable(), images, undefined, home)
+      ).text;
     },
     async dispose() {
       if (home) await rm(home, { recursive: true, force: true, maxRetries: 3 });

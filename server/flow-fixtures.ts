@@ -50,6 +50,8 @@ export class ProjectFixture {
     private save: () => Promise<void>,
     private run = cli,
     private accounts = qaAccounts,
+    private expectedUid: () => string | undefined = () =>
+      process.env.FLOW_OWNER_UID,
   ) {}
   private async project() {
     return (await this.run("project", "list")).find(
@@ -58,8 +60,8 @@ export class ProjectFixture {
   }
   private async verify() {
     const me = await this.run("whoami");
-    if (!process.env.FLOW_OWNER_UID || me.uid !== process.env.FLOW_OWNER_UID)
-      throw Error("Flow owner mismatch");
+    if (!this.expectedUid() || me.uid !== this.expectedUid())
+      throw Error("Flow identity mismatch");
     this.uid = me.uid;
   }
   async provision(aliases: string[], signal: AbortSignal) {

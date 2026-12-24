@@ -1,15 +1,6 @@
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useEffect, useState } from "react";
-async function call(path: string, body?: unknown) {
-  const r = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const v = await r.json();
-  if (!r.ok) throw Error(v.error);
-  return v;
-}
+import { api as call, useAccess } from "./workspace";
 export function Executor({
   project,
   cases,
@@ -19,10 +10,11 @@ export function Executor({
   cases: any[];
   onComplete: () => void;
 }) {
+  const access = useAccess();
   const [rows, setRows] = useState<any[]>([]),
     [selected, setSelected] = useState(""),
     [caseId, setCase] = useState(""),
-    [target, setTarget] = useState(""),
+    [target, setTarget] = useState(access.target ?? ""),
     [build, setBuild] = useState(""),
     [environment, setEnvironment] = useState("Dev"),
     [error, setError] = useState(""),
@@ -79,16 +71,16 @@ export function Executor({
     <section className="panel executor">
       <h2>Browser test execution</h2>
       <p>
-        Prepare a plan with Codex, review its actions and assertions, then
+        Prepare a plan with {access.ai}, review its actions and assertions, then
         execute the saved case step by step. A fresh Chrome session is used for
         every execution.
       </p>
       <p className="muted">
         Use a dedicated test environment and non-sensitive test data. Sign in
-        through the browser-session controls when needed. Popups during
-        execution, file uploads and mobile testing are not supported in this
-        version. Story chat uses Codex to analyze page observations and masked
-        screenshots. Review saved evidence before sharing.
+        through the browser-session controls when available on the host. Popups
+        during execution, file uploads and mobile testing are not supported in
+        this version. Story chat uses {access.ai} to analyze page observations
+        and masked screenshots. Review saved evidence before sharing.
       </p>
       {error && (
         <div role="alert" className="error">
@@ -134,6 +126,7 @@ export function Executor({
             <input
               type="url"
               required
+              readOnly={access.team}
               value={target}
               placeholder="https://your-test-app.example/"
               onChange={(e) => setTarget(e.target.value)}
@@ -161,41 +154,41 @@ export function Executor({
           </label>
         </div>
         <div className="inline">
-          {(["open", "save", "clear"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className="secondary"
-              disabled={busy || !target}
-              onClick={() =>
-                act(async () => {
-                  await call(
-                    "/projects/" + project + "/browser-session/" + mode,
-                    { target },
-                  );
-                  setSessionNote(
-                    mode === "open"
-                      ? "Sign in in the Chrome window on this Mac, return to the target app, then save the session."
-                      : mode === "save"
-                        ? "Session saved locally for this project and target (12 hours)."
-                        : "Saved session cleared.",
-                  );
-                })
-              }
-            >
-              {mode === "open"
-                ? "Open sign-in browser"
-                : mode === "save"
-                  ? "Save browser session"
-                  : "Clear browser session"}
-            </button>
-          ))}
+          {!access.team &&
+            (["open", "save", "clear"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className="secondary"
+                disabled={busy || !target}
+                onClick={() =>
+                  act(async () => {
+                    await call(
+                      "/projects/" + project + "/browser-session/" + mode,
+                      { target },
+                    );
+                    setSessionNote(
+                      mode === "open"
+                        ? "Sign in in the Chrome window on this Mac, return to the target app, then save the session."
+                        : mode === "save"
+                          ? "Session saved locally for this project and target (12 hours)."
+                          : "Saved session cleared.",
+                    );
+                  })
+                }
+              >
+                {mode === "open"
+                  ? "Open sign-in browser"
+                  : mode === "save"
+                    ? "Save browser session"
+                    : "Clear browser session"}
+              </button>
+            ))}
         </div>
         {sessionNote && <p role="status">{sessionNote}</p>}
-        <button disabled={busy || !caseId}>Prepare with Codex</button>
+        <button disabled={busy || !caseId}>Prepare with {access.ai}</button>
       </form>
       {!cases.length && <p>Create a test case in Sources &amp; cases first.</p>}
-      <AIConfigurationBadge value={current.ai_configuration} />
       <h3>Execution history</h3>
       {rows.length === 0 && <p>No browser executions yet.</p>}
       {rows.map((r) => (

@@ -1,6 +1,24 @@
 # Temporary team access
 
-QA Studio 0.16 adds an invitation-only workspace for agent conversations. The owner application and its API remain on 127.0.0.1:4310. Only the separate team listener connects to Cloudflare. Use this pilot with trusted testers and a trusted host.
+QA Studio 0.17 uses the same application for the local owner and invited testers. The owner API remains on loopback at 127.0.0.1:4310. Only the separate invitation listener connects to Cloudflare. Use the pilot with trusted colleagues on a trusted host.
+
+## Roles and permissions
+
+Open **Settings → Team access → Roles and permissions**. Select a member or enter their email. Choose a role for FL and JM3 separately and save. Saving roles does not send an invitation or change the Cloudflare list. Existing settings survive a new tunnel. New addresses start as Tester in both projects with host operations off.
+
+| Role | Access |
+| --- | --- |
+| No access | Project is hidden. Choose this on both projects to block all project actions. |
+| Viewer | Read personal project history, cases and existing browser results. |
+| Tester | Viewer access plus story import, search, draft editing and agent conversations. |
+| QA Lead | Tester access plus regression chat and eligibility for web and mobile regression. |
+
+Browser execution and automation are separate opt-ins for testers and leads. Web regression and JM3 mobile operations require QA Lead and their own checkboxes. Access is checked on the server and by workers. Open tabs refresh permissions within a few seconds and clear unsent drafts on permission changes. Revocation cannot undo an operation already performed.
+
+- Browser runs use the host-configured project target. Story tests may use dedicated QA actors. A tester's verified Flow identity provisions and removes owned fixtures. Existing browser sessions and interactive Mac login stay local.
+- Automation uses an isolated generated repository for each user and project. In Test Automation, choose **Create personal repository**. Validate and commit the generated branch. In Regression Runner, save that branch as the regression base. Remote Git push and arbitrary filesystem paths are unavailable to guests.
+- Mobile access can modify the host's configured checkout, publish Remote content, run signed builds and reset configured devices. Review these consequences before granting access. The owner configures the JM3 checkout and exact device IDs locally. Each tester uses preparations from their own history.
+- Owner settings, tunnel management and the owner's AI model configuration stay local. Tester sessions use their own provider defaults. The same project name opens separate histories per user. Joining does not copy the owner's stories, credentials or evidence.
 
 ## Start and stop
 
@@ -13,14 +31,16 @@ Cloudflare [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/
 
 ## Join from a browser
 
-After the Cloudflare email check, enter the invited email and QA Studio code. Choose one provider.
+After the Cloudflare email check, enter the invited email and QA Studio code. In **Connections**, choose one AI provider and connect Flow separately.
 
 - **Codex** uses the [official device code flow](https://developers.openai.com/codex/auth/). Enable it in ChatGPT security settings or ask the workspace administrator. Select **Connect Codex**, follow the link to auth.openai.com and enter the code shown for this session. Never give the code to another person. The CLI uses its default model and your own allowance.
 - **Claude API** uses a personal Anthropic Console API key with access to Claude Sonnet 4.6. QA Studio checks model access before sending a prompt. Messages incur separate API usage charges. A Claude.ai password, session token or subscription is not a key. See [Anthropic credential rules](https://code.claude.com/docs/en/legal-and-compliance).
 
 The Codex card shows the setup steps in English. Expand **How to finish signing in** to preview the rest. Once the device code appears, the remaining steps and the OpenAI link appear automatically. Wait for **Codex · Connected** before sending a message.
 
-Select Test Analysis, Test Executor, Test Automation, Regression Runner or Failure Analysis. Supply the text to review. Keep credentials and private data out of prompts. Replies are advisory. This listener cannot import Flow data, open saved stories, execute tests, access files, launch builds, or publish results. Conversations are separate per session and agent. The last ten exchanges are displayed and up to four previous exchanges are included in each prompt. Reloading preserves the session. **Clear context** erases one conversation. **Disconnect and erase chats** removes all conversations and lets you switch provider. **Sign out** ends access and requires a fresh invitation to return.
+For **Flow**, create a [personal API token](https://intra-hub-dev.web.app/settings?section=api-tokens) using the invited email and enter it only in **Connections → Flow**. The host runs the official CLI with an isolated environment. The identity must match the invitation and the verified UID. Source reads and supported QA fixture operations use that identity. Report publication remains unavailable.
+
+Open **User stories → Add story** to import a Flow issue. Choose a testing stage or open an agent from the sidebar. **Clear Context** archives a conversation. **Disconnect AI** or **Disconnect Flow** ends that connection. **Sign out** ends the session and requires a fresh invitation. Saved project work, including messages, requirements, results and evidence, persists on the host across sign-outs. Remove sensitive information before submitting it.
 
 ### Connection status
 
@@ -34,6 +54,6 @@ Keep the original tab open. Select **Verify email in a new tab** and complete an
 
 ## Trust and verification
 
-The host and Cloudflare handle the HTTPS request data. Use a trusted Mac. The host operator has operating-system access to credentials. The temporary Codex login uses a dedicated private directory under `.local/team-codex/api-<pid>` with a separate HOME and CODEX_HOME. The CLI runs in read-only mode with tools restricted. Claude keys, chats, sessions and invitations are held in API memory. Provider credentials are never sent to the owner UI. Disconnect, sign-out and normal shutdown abort active requests and remove temporary logins. After a crash, restart the API to clean up abandoned login directories. Exclude this directory from backups. Local cleanup does not revoke provider-side authorizations. Use the provider's account controls for revocation.
+The host and Cloudflare handle the HTTPS request data. Use a trusted Mac. The host operator has operating-system access to credentials. The temporary Codex login uses a dedicated private directory under `.local/team-codex/api-<pid>` with a separate HOME and CODEX_HOME. The CLI runs in read-only mode with tools restricted. Claude keys, Flow tokens, sessions and invitations stay in memory. An execution worker can retain a personal Flow token temporarily to verify cleanup of owned fixtures. The API exposes a private Unix socket in a per-login directory for local workers. PostgreSQL stores the socket path and grants without provider credentials. Provider credentials are never sent to the owner UI. Disconnect, sign-out and normal shutdown abort active requests and remove temporary logins. After a crash, restart the API to clean up abandoned login directories. Exclude this directory from backups. Local cleanup does not revoke provider-side authorizations. Use the provider's account controls for revocation.
 
-Run `npm run build`, `npm test` and `npm run test:e2e` with an isolated, migrated test database. To verify the Codex sign-in guide, run `npx tsx --test tests/codex-sign-in.test.ts tests/e2e/team.test.ts` after building. The browser test checks both viewport sizes, the pending code after reload and removal of the code after authorization. Focused checks are `npx tsx --test tests/team.test.ts` and `npx tsx --test tests/e2e/team.test.ts`. Run `npx tsx --test tests/team-channel.test.ts tests/e2e/team-channel.test.ts` to check handshake rejection, revocation and chat through a local TLS connection while subsequent HTTP requests are rejected. The TLS fixture uses OpenSSL and a disposable certificate. The browser test uses the real owner and team servers, with a controlled edge and provider responses. It covers invitation errors, two browser contexts, agent separation, reload, disconnect, sign-out and shutdown. A live check additionally needs an invited mailbox and the tester's own provider consent. Verify the email challenge before entering the invitation, send a harmless message, disconnect, then stop sharing and check that the old URL no longer serves the workspace.
+Run `npm run db:migrate` in an isolated test database before `npm run build`, `npm test` and `npm run test:e2e`. For focused coverage, run `npx tsx --test tests/team*.test.ts tests/e2e/team*.test.ts`. The browser tests use isolated databases, actual local workers, controlled providers and a local test target. They cover personal credentials, separate histories, source import, CSV export, execution, role changes, server denials, WebSocket access after HTTP expiry and tunnel shutdown. A live check additionally needs an invited mailbox and the tester's own provider consent. Verify the email challenge before entering the invitation, send a harmless message, disconnect, then stop sharing and check that the old URL no longer serves the workspace.

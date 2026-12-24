@@ -1,9 +1,12 @@
+import { isMember } from "./team-policy";
+import { personalCall } from "./team-link";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const exec = promisify(execFile);
 export async function flowRead(userId: string, key: string) {
+  if (isMember(userId)) return personalCall(userId, { kind: "flow", key });
   if (userId !== "owner")
     throw Error("A personal Flow connection is required for this user");
   if (!/^[A-Z][A-Z0-9]*-\d+$/.test(key))

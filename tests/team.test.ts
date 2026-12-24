@@ -115,7 +115,7 @@ test("Origin, one-use invites, session revocation and inaccessible owner routes"
     assert.equal(
       (await post("chat", { agent: "analysis", message: "hello" }, headers))
         .statusCode,
-      409,
+      404,
     );
     assert.equal((await post("logout", {}, headers)).statusCode, 200);
     assert.equal(
@@ -233,12 +233,14 @@ test("Failures are redacted and a disconnect cancels outstanding turns without f
   tester.connect({ provider: "codex" });
   await setImmediate();
   assert.equal(tester.view().connected, true);
-  tester.chat({ agent: "failure", message: "hi" });
-  assert.equal(tester.chat({ agent: "analysis", message: "again" }), undefined);
+  const signal = new AbortController().signal;
+  const answer = assert.rejects(tester.answer("hi", signal, []));
+  await assert.rejects(tester.answer("again", signal, []), /current request/);
   await tester.disconnect();
+  await answer;
   assert.equal(aborted, true);
   assert.equal(cleaned, 2);
-  assert.deepEqual(tester.view().conversations, {});
+  assert.equal(tester.view().connected, false);
 });
 
 test("Abandoned Codex cleanup preserves live and unrelated directories", async () => {

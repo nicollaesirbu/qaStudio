@@ -2,23 +2,15 @@ import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-async function api(path: string, body?: unknown) {
-  const r = await fetch("/api" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const value = await r.json();
-  if (!r.ok) throw Error(value.error);
-  return value;
-}
+import { api as api, useAccess } from "./workspace";
 export function Regression({ project }: { project: string }) {
+  const access = useAccess();
   const [config, setConfig] = useState<any>(),
     [loaded, setLoaded] = useState(false),
     [path, setPath] = useState(""),
-    [base, setBase] = useState("qaAutomation"),
+    [base, setBase] = useState(access.team ? "main" : "qaAutomation"),
     [merge, setMerge] = useState("pre-release"),
-    [target, setTarget] = useState(""),
+    [target, setTarget] = useState(access.target ?? ""),
     [environment, setEnvironment] = useState("QA"),
     [build, setBuild] = useState(""),
     [reruns, setReruns] = useState(1),
@@ -108,64 +100,92 @@ export function Regression({ project }: { project: string }) {
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
       )}
-      <details open={!config}>
-        <summary>Repository and branch preparation</summary>
-        <p>
-          The runner creates regression/&lt;run-id&gt; from the selected base
-          and merges the optional source branch into that isolated worktree.
-          Local source branches remain unchanged. Use a compatible QA Studio
-          automation repository. Use the Mobile / Unity panel for JM3
-          preparations.
-        </p>
-        <form
-          className="case-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(async () => {
-              setConfig(
-                await api("/projects/" + project + "/regression-config", {
-                  localPath: path,
-                  baseBranch: base,
-                  mergeBranch: merge,
-                  platform: "web",
-                }),
-              );
-            });
-          }}
-        >
+      {access.team ? (
+        <div className="inline">
+          <p>
+            Choose a committed branch from your personal automation repository.
+          </p>
           <label>
-            Regression repository
-            <input
-              required
-              disabled={!loaded}
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              placeholder="/absolute/path/to/automation-repository"
-            />
+            Regression base branch
+            <input value={base} onChange={(e) => setBase(e.target.value)} />
           </label>
-          <div className="controls">
-            <label>
-              Regression base branch
-              <input
-                required
-                value={base}
-                onChange={(e) => setBase(e.target.value)}
-              />
-            </label>
-            <label>
-              Merge source branch (optional)
-              <input
-                value={merge}
-                onChange={(e) => setMerge(e.target.value)}
-                placeholder="pre-release"
-              />
-            </label>
-          </div>
-          <button disabled={busy || !loaded}>
+          <button
+            disabled={busy || !loaded}
+            onClick={() =>
+              act(async () =>
+                setConfig(
+                  await api("/projects/" + project + "/regression-config", {
+                    localPath: "managed",
+                    baseBranch: base,
+                    mergeBranch: "",
+                  }),
+                ),
+              )
+            }
+          >
             Save regression configuration
           </button>
-        </form>
-      </details>
+        </div>
+      ) : (
+        <details open={!config}>
+          <summary>Repository and branch preparation</summary>
+          <p>
+            The runner creates regression/&lt;run-id&gt; from the selected base
+            and merges the optional source branch into that isolated worktree.
+            Local source branches remain unchanged. Use a compatible QA Studio
+            automation repository. Use the Mobile / Unity panel for JM3
+            preparations.
+          </p>
+          <form
+            className="case-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(async () => {
+                setConfig(
+                  await api("/projects/" + project + "/regression-config", {
+                    localPath: path,
+                    baseBranch: base,
+                    mergeBranch: merge,
+                    platform: "web",
+                  }),
+                );
+              });
+            }}
+          >
+            <label>
+              Regression repository
+              <input
+                required
+                disabled={!loaded}
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="/absolute/path/to/automation-repository"
+              />
+            </label>
+            <div className="controls">
+              <label>
+                Regression base branch
+                <input
+                  required
+                  value={base}
+                  onChange={(e) => setBase(e.target.value)}
+                />
+              </label>
+              <label>
+                Merge source branch (optional)
+                <input
+                  value={merge}
+                  onChange={(e) => setMerge(e.target.value)}
+                  placeholder="pre-release"
+                />
+              </label>
+            </div>
+            <button disabled={busy || !loaded}>
+              Save regression configuration
+            </button>
+          </form>
+        </details>
+      )}
       {config && (
         <p className="muted">
           Repository: {config.localPath} / Base: {config.baseBranch} / Merge:{" "}
@@ -199,6 +219,7 @@ export function Regression({ project }: { project: string }) {
             <input
               type="url"
               required
+              readOnly={access.team}
               value={target}
               onChange={(e) => setTarget(e.target.value)}
               placeholder="https://test-environment.example/"

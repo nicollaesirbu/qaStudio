@@ -108,3 +108,9 @@ ALTER TABLE browser_executions ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
 ALTER TABLE automation_jobs ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
 ALTER TABLE regression_runs ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
 ALTER TABLE native_analyses ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+
+-- Team identity survives temporary invitations. No provider secrets in Postgres.
+CREATE TABLE IF NOT EXISTS team_accounts(
+ user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ grants jsonb NOT NULL, socket_path text, connected_at timestamptz
+);

@@ -242,6 +242,7 @@ export async function executePlan(opts: {
     };
     prepare?: (page: Page) => Promise<void>;
     project?: string;
+    userId?: string;
     ask: (prompt: string, images?: string[]) => Promise<string>;
   };
   onStep: (results: any[]) => Promise<void>;
@@ -270,7 +271,13 @@ export async function executePlan(opts: {
       try {
         await opts.live.prepare?.(session.page);
         if (useFixtures)
-          world = new ExecutorWorld(session, dir, opts.signal, openBrowser);
+          world = new ExecutorWorld(
+            session,
+            dir,
+            opts.signal,
+            openBrowser,
+            opts.live.userId,
+          );
       } catch {
         setupError =
           "Target sign-in or session unavailable. No test actions were performed.";

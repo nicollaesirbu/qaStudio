@@ -129,8 +129,12 @@ export async function initializeRepository(
   const files = await scaffold();
   await writeFiles(repo, files);
   await git(repo, ["init", "-b", "main"], signal);
-  const name = await git(appRoot, ["config", "user.name"], signal),
-    email = await git(appRoot, ["config", "user.email"], signal);
+  const name = user.startsWith("team-")
+      ? "QA Studio tester"
+      : await git(appRoot, ["config", "user.name"], signal),
+    email = user.startsWith("team-")
+      ? user + "@qa.invalid"
+      : await git(appRoot, ["config", "user.email"], signal);
   await git(repo, ["config", "user.name", name], signal);
   await git(repo, ["config", "user.email", email], signal);
   await command(

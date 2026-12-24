@@ -39,8 +39,7 @@
 .teamPage > * {
   min-width: 0;
 }
-.teamBar,
-.teamRoles {
+.teamBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -67,23 +66,9 @@
   color: #145d44;
   text-decoration: underline;
 }
-.teamRoles button {
-  font-size: 13px;
-  padding: 9px 12px;
-}
-.teamRoles button[aria-pressed="false"],
 .teamBar button:last-child {
   background: #e2f1e8;
   color: #144632;
-}
-.teamChat {
-  max-height: 40vh;
-  overflow: auto;
-  display: grid;
-  gap: 14px;
-}
-.teamChat p {
-  white-space: pre-wrap;
 }
 .teamPage [role="alert"],
 .teamAccess [role="alert"] {
@@ -121,4 +106,66 @@
   border-radius: 6px;
   font: 700 18px monospace;
   user-select: all;
+}
+.members {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  border-top: 1px solid #d9e6df;
+  padding-top: 20px;
+}
+.members h3 {
+  margin: 0;
+}
+.members legend {
+  font-weight: 700;
+}
+.memberList {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.memberList button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.memberList button[aria-pressed="true"] {
+  outline: 2px solid #147557;
+}
+.members .teamCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+.teamCheck input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  height: auto;
+  flex: none;
+  margin-top: 4px;
+}
+.shell .teamPage {
+  padding: 0;
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+.shell .teamPanel {
+  min-width: 0;
+}
+.teamWarning {
+  position: fixed;
+  bottom: 14px;
+  right: 14px;
+  max-width: min(400px, 90vw);
+  display: grid;
+  gap: 8px;
+  background: white;
+  border: 1px solid #e3b7ad;
+  padding: 16px;
+  border-radius: 12px;
+  color: #9c3621;
+  z-index: 99;
 }

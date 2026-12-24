@@ -1,3 +1,5 @@
+import type { CodexAnswer } from "./codex";
+import { personalCall } from "./team-link";
 import { appVersion } from "../version";
 import { z } from "zod";
 import { query } from "./db";
@@ -170,11 +172,19 @@ export async function readSettings() {
   return row ? settingsSchema.parse(row.config) : defaults();
 }
 export async function runConfigured(
+  userId: string,
   prompt: string,
   signal: AbortSignal,
   agent: AIAgent,
   images: string[] = [],
-) {
+  provider?: string,
+): Promise<CodexAnswer> {
+  if (userId !== "owner")
+    return personalCall(
+      userId,
+      { kind: "answer", prompt, images, provider },
+      signal,
+    );
   const status = await codexStatus("owner");
   if (!status.available) throw Error(status.reason);
   const choice = resolveSelection(

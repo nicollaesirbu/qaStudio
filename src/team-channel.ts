@@ -57,11 +57,14 @@ export function teamConnection(report: (state: ChannelStatus) => void) {
       async () =>
         new Promise<Response>((resolve, reject) => {
           const id = ++sequence;
-          const timer = setTimeout(() => {
-            socket.close();
-            waiting.get(id)?.fail();
-            waiting.delete(id);
-          }, 20000);
+          const timer = setTimeout(
+            () => {
+              socket.close();
+              waiting.get(id)?.fail();
+              waiting.delete(id);
+            },
+            action === "workspace" ? 200000 : action === "flow" ? 30000 : 20000,
+          );
           waiting.set(id, {
             done: (response) => {
               clearTimeout(timer);

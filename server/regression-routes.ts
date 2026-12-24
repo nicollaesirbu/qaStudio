@@ -1,3 +1,6 @@
+import { repositoryPath } from "./automation-git";
+import { headlessTarget } from "./headless-target";
+import { isMember } from "./team-policy";
 import { randomUUID } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { resolve, isAbsolute } from "node:path";
@@ -21,7 +24,7 @@ export function regressionRoutes(
     throw Object.assign(Error(message), { statusCode });
   };
   const owner = (req: any) => {
-    if (req.actor.id !== "owner")
+    if (req.actor.id !== "owner" && !isMember(req.actor.id))
       fail(
         403,
         "Running local regression currently requires the Mac owner connection.",
@@ -51,6 +54,11 @@ export function regressionRoutes(
     await lead(req, req.params.project);
     owner(req);
     const config = regressionConfig.parse(req.body);
+    if (isMember(req.actor.id)) {
+      config.localPath = repositoryPath(req.actor.id, req.params.project);
+
+      config.mergeBranch = "";
+    }
     if (!isAbsolute(config.localPath))
       fail(400, "Select an absolute repository path.");
     try {
@@ -102,6 +110,11 @@ export function regressionRoutes(
       } catch (e: any) {
         fail(400, e.message);
       }
+      if (
+        isMember(req.actor.id) &&
+        input.target !== headlessTarget(req.params.project)
+      )
+        fail(403, "Use the configured project target.");
       const [previous] = await query(
         "SELECT * FROM regression_runs WHERE user_id=$1 AND request_key=$2",
         [req.actor.id, input.requestKey],

@@ -185,3 +185,7 @@ See [AI failure analysis](NATIVE_FAILURE_ANALYSIS.md) for context limits, retrie
 The Settings page stores owner-wide defaults and per-agent overrides in `ai_settings`. `ai_invocations` records each configured provider call without prompts or answers. Execution and message records have nullable `ai_configuration` metadata. Existing records retain their original content. Default selection remains inherited until the owner saves an override.
 
 This change was checked with 81 automated tests against a temporary isolated database, a production build, a dependency audit, browser save/reload verification and a real Codex response using the resolved model and reasoning arguments. The browser check restored the original settings. These checks verify the AI configuration feature and do not constitute a product or device regression.
+
+## Team workspaces in 0.17
+
+Apply the additive `team_accounts` migration and rebuild both browser entry points. Restart the API and all four workers together after checking for active jobs. Restarting invalidates temporary sessions and invitations. Create a fresh list in **Settings → Team access** and share new invitations privately. See [team access](TEAM_ACCESS.md) for role defaults, account setup and tests. Services need the same OS account, local database and access to the per-login Unix sockets.

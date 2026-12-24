@@ -1,3 +1,4 @@
+import { members, policy, saveMember } from "./team-policy";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -149,6 +150,18 @@ export function teamAccess(
     await share.portal?.app.close();
   }
   app.addHook("onClose", async () => stop());
+  app.get("/api/settings/team/members", async (req) => {
+    onlyOwner(req);
+    return members();
+  });
+  app.post("/api/settings/team/members", async (req) => {
+    onlyOwner(req);
+    const { email, grants } = z
+      .strictObject({ email: z.string(), grants: policy })
+      .parse(req.body);
+    await saveMember(inviteList.parse([email])[0], grants);
+    return members();
+  });
   app.get("/api/settings/team", async (req) => {
     onlyOwner(req);
     return view();
@@ -170,7 +183,7 @@ export function teamAccess(
     current = share;
     problem = "";
     try {
-      const site = await portal(emails, () => share.url, factory);
+      const site = await portal(emails, () => share.url, factory, app);
       share.portal = site;
       const signal = share.controller.signal;
       signal.throwIfAborted();
@@ -188,6 +201,8 @@ export function teamAccess(
       signal.throwIfAborted();
       if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url))
         throw Error();
+      for (const email of emails) await saveMember(email);
+      signal.throwIfAborted();
       share.url = url;
       const duration = 8 * 3600000;
       share.expires = Date.now() + duration;
@@ -197,10 +212,12 @@ export function teamAccess(
         });
       }, duration).unref();
       return view();
-    } catch {
+    } catch (e: any) {
       if (current === share)
         problem =
-          "Tunnel or email verification unavailable. Check DNS, connectivity and cloudflared 2026.9.2 or newer.";
+          e.statusCode === 409
+            ? "Use a separate tester address. The local owner account cannot sign in through a tunnel."
+            : "Tunnel or email verification unavailable. Check DNS, connectivity and cloudflared 2026.9.2 or newer.";
       await stop(share);
       return reply.code(503).send({ error: problem || "Tunnel stopped." });
     }
