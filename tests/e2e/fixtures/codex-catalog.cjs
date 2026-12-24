@@ -5,7 +5,60 @@ if (process.argv.includes("login")) {
   console.log("Logged in using ChatGPT");
   process.exit(0);
 }
-if (!process.argv.includes("app-server")) process.exit(2);
+if (process.argv.includes("exec")) {
+  let input = "";
+  process.stdin.on("data", (chunk) => (input += chunk));
+  process.stdin.on("end", () => {
+    const history = JSON.parse(
+      input.split("Conversation (JSON):\n")[1].split("\nReturn ONLY")[0],
+    );
+    const message = history.at(-1).body;
+    const result = message.includes("malformed")
+      ? "invalid JSON"
+      : JSON.stringify({
+          message: "Review the clear scenario and the unresolved empty state.",
+          cases: [
+            {
+              title: 'Open "linked", specification',
+              needsClarification: false,
+              steps: [
+                {
+                  action: "Open a task with a linked specification",
+                  data: "Task in the selected project",
+                  expected: "The specification link is visible",
+                },
+                {
+                  action: "Open the specification",
+                  data: "Linked page",
+                  expected: "The correct specification opens",
+                },
+              ],
+            },
+            {
+              title: "Task without a specification",
+              needsClarification: true,
+              steps: [
+                {
+                  action: "Open an unlinked task",
+                  data: "No linked pages",
+                  expected:
+                    "Needs clarification: the empty-state presentation is unspecified",
+                },
+              ],
+            },
+          ],
+        });
+    console.log(
+      JSON.stringify({
+        type: "item.completed",
+        item: { type: "agent_message", text: result },
+      }),
+    );
+    console.log(
+      JSON.stringify({ type: "turn.completed", usage: { output_tokens: 100 } }),
+    );
+  });
+} else if (!process.argv.includes("app-server")) process.exit(2);
 const models = [
   [
     "fixture-standard",
@@ -31,15 +84,16 @@ const models = [
     reasoningEffort,
   })),
 }));
-createInterface({ input: process.stdin }).on("line", (line) => {
-  const request = JSON.parse(line);
-  if (request.method === "initialize")
-    console.log(JSON.stringify({ id: request.id, result: {} }));
-  if (request.method === "model/list")
-    console.log(
-      JSON.stringify({
-        id: request.id,
-        result: { data: models, nextCursor: null },
-      }),
-    );
-});
+if (process.argv.includes("app-server"))
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const request = JSON.parse(line);
+    if (request.method === "initialize")
+      console.log(JSON.stringify({ id: request.id, result: {} }));
+    if (request.method === "model/list")
+      console.log(
+        JSON.stringify({
+          id: request.id,
+          result: { data: models, nextCursor: null },
+        }),
+      );
+  });

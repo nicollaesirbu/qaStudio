@@ -1,3 +1,4 @@
+import { casesCsv } from "./test-analysis";
 import { z } from "zod";
 import { query } from "./db";
 
@@ -76,6 +77,36 @@ export function storyRoutes(
   app: any,
   membership: (req: any, project: string) => Promise<unknown>,
 ) {
+  app.get(
+    "/api/projects/:project/stories/:story/cases.csv",
+    async (req: any, reply: any) => {
+      await membership(req, req.params.project);
+      const story = z
+        .string()
+        .regex(/^[A-Z][A-Z0-9]*-\d+$/)
+        .parse(req.params.story);
+      const rows = await query(
+        `SELECT c.*, coalesce(e.verdict,a.verdict) AS verdict, coalesce(e.build,a.build) AS build
+         FROM cases c
+         LEFT JOIN LATERAL (SELECT verdict,build FROM browser_executions WHERE case_id=c.id AND user_id=c.user_id AND project=c.project AND snapshot->>'functional_hash'=c.functional_hash AND (state='completed' OR jsonb_array_length(results)>0) AND verdict IN ('Passed','Failed','Blocked') ORDER BY created_at DESC,id DESC LIMIT 1) e ON true
+         LEFT JOIN LATERAL (SELECT verdict,build FROM attempts WHERE case_id=c.id AND functional_hash=c.functional_hash ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+         WHERE c.user_id=$1 AND c.project=$2 AND c.source_id=$3 ORDER BY c.created_at,c.id`,
+        [req.actor.id, req.params.project, story],
+      );
+      if (!rows.length)
+        return reply
+          .code(404)
+          .send({ error: "No saved test cases for this story." });
+      return reply
+        .header("Content-Type", "text/csv; charset=utf-8")
+        .header(
+          "Content-Disposition",
+          `attachment; filename="${story}_test_cases.csv"`,
+        )
+        .header("Cache-Control", "no-store")
+        .send(casesCsv(rows));
+    },
+  );
   app.get("/api/projects/:project/stories", async (req: any) => {
     await membership(req, req.params.project);
     const [stories, active] = await Promise.all([

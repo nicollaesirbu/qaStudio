@@ -1,3 +1,9 @@
+import {
+  analysisContract,
+  parseAnalysis,
+  saveAnalysisCases,
+  type AnalysisResult,
+} from "./test-analysis";
 import { runConfigured } from "./ai-settings";
 import { storyRows } from "./story-board";
 import { automationTick, stopAutomation } from "./automation-worker";
@@ -57,6 +63,7 @@ export async function tick() {
     text: string,
     usage: unknown = null,
     configuration: unknown = null,
+    analysis?: AnalysisResult,
   ) {
     const c = await db.connect();
     try {
@@ -66,6 +73,10 @@ export async function tick() {
         [r.id, state, state === "completed" ? null : text],
       );
       if (updated.rowCount) {
+        if (analysis) {
+          const count = await saveAnalysisCases(c, r, analysis);
+          text += `\n\nSaved ${count} new local test case(s). Review them in Test Analysis and download CSV. No tests were executed.`;
+        }
         await c.query("INSERT INTO events(run_id,body) VALUES($1,$2)", [
           r.id,
           {
@@ -265,7 +276,10 @@ export async function tick() {
       ]);
     }
     const answer = await runConfigured(
-      promptFor(r.agent, chronological),
+      promptFor(r.agent, chronological) +
+        (r.agent === "analysis" && r.request.analysisFormat === "csv"
+          ? analysisContract
+          : ""),
       abort.signal,
       r.agent,
     );
@@ -275,13 +289,19 @@ export async function tick() {
     ]);
     if (!(await allowed()))
       await finish("blocked", "Access was revoked during the request.");
-    else
+    else {
+      const analysis =
+        r.agent === "analysis" && r.request.analysisFormat === "csv"
+          ? parseAnalysis(answer.text)
+          : undefined;
       await finish(
         "completed",
-        answer.text,
+        analysis?.message ?? answer.text,
         answer.usage,
         answer.configuration,
+        analysis,
       );
+    }
   } catch (e: any) {
     await finish(abort.signal.aborted ? "cancelled" : "failed", e.message);
   } finally {

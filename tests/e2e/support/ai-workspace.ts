@@ -24,7 +24,13 @@ async function stop(child: ChildProcess) {
   }
 }
 
-export async function withAIWorkspace(run: (page: Page) => Promise<void>) {
+export async function withAIWorkspace(
+  run: (page: Page) => Promise<void>,
+  options: {
+    analysis?: boolean;
+    setup?: (client: pg.Client) => Promise<void>;
+  } = {},
+) {
   const id = randomUUID().replaceAll("-", "");
   const database = "qa_ai_e2e_" + id;
   const artifacts = resolve(".local/e2e/ai-configuration", id);
@@ -49,6 +55,7 @@ export async function withAIWorkspace(run: (page: Page) => Promise<void>) {
         "INSERT INTO sessions VALUES($1,'owner',now()+interval '10 minutes')",
         [session],
       );
+      await options.setup?.(client);
     } finally {
       await client.end();
     }
@@ -75,11 +82,26 @@ export async function withAIWorkspace(run: (page: Page) => Promise<void>) {
           CODEX_EXECUTABLE: resolve("tests/e2e/fixtures/codex-catalog.cjs"),
           CODEX_LOCAL_ENABLED: "true",
           GOOGLE_CLIENT_ID: "",
+          FLOW_EXECUTABLE: resolve("tests/e2e/fixtures/flow-analysis.cjs"),
+          FLOW_OWNER_UID: "analysis-fixture-owner",
           LOCAL_ACCESS_TOKEN: randomUUID(),
         },
         stdio: "ignore",
       },
     );
+    const worker = options.analysis
+      ? spawn(process.execPath, ["--import", "tsx", "server/worker.ts"], {
+          env: {
+            ...process.env,
+            DATABASE_URL: url.href,
+            CODEX_EXECUTABLE: resolve("tests/e2e/fixtures/codex-catalog.cjs"),
+            CODEX_LOCAL_ENABLED: "true",
+            FLOW_EXECUTABLE: resolve("tests/e2e/fixtures/flow-analysis.cjs"),
+            FLOW_OWNER_UID: "analysis-fixture-owner",
+          },
+          stdio: "ignore",
+        })
+      : undefined;
     let startError = false;
     child.on("error", () => {
       startError = true;
@@ -118,6 +140,7 @@ export async function withAIWorkspace(run: (page: Page) => Promise<void>) {
         await browser.close();
       }
     } finally {
+      if (worker) await stop(worker);
       await stop(child);
     }
   } finally {

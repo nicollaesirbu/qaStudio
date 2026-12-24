@@ -93,6 +93,7 @@ export function StoryDetails({
     [only, setOnly] = useState(
       stage === "executor" && story.cases.some((c) => concern(c, stage)),
     );
+  const [format, setFormat] = useState<"" | "csv" | "flow">("");
   const [expanded, setExpanded] = useState<string>();
   const sequence = useRef(0),
     box = useRef<HTMLDivElement>(null),
@@ -111,6 +112,14 @@ export function StoryDetails({
       if (id === sequence.current) {
         setMessages(ms);
         setRuns(rs);
+        setFormat(
+          (current) =>
+            current ||
+            rs.find(
+              (r: any) => r.agent === "analysis" && r.request.analysisFormat,
+            )?.request.analysisFormat ||
+            "",
+        );
         setLoadError("");
       }
     } catch (e: any) {
@@ -146,11 +155,18 @@ export function StoryDetails({
     }
   }
   function send() {
-    if (!draft.trim() || busy || outstanding.length) return;
+    if (
+      !draft.trim() ||
+      busy ||
+      outstanding.length ||
+      (stage === "analysis" && format !== "csv")
+    )
+      return;
     void act(async () => {
       await api(base + "/runs", {
         storyId: story.id,
         agent: stage,
+        ...(stage === "analysis" ? { analysisFormat: format } : {}),
         message: draft,
         provider,
         platforms: project === "JM3" ? ["android", "ios"] : ["web"],
@@ -188,6 +204,46 @@ export function StoryDetails({
             <Icon name={stage === "analysis" ? "plus" : "out"} size={14} />
           </button>
         </div>
+        {stage === "analysis" && (
+          <div className="analysisFormat">
+            <label>
+              In which format would you like your test cases?
+              <select
+                aria-label="Test case format"
+                value={format}
+                disabled={busy || !!outstanding.length}
+                onChange={(e) =>
+                  setFormat(e.target.value as "csv" | "flow" | "")
+                }
+              >
+                <option value="">Choose CSV or Flow</option>
+                <option value="csv">CSV (Excel-compatible)</option>
+                <option value="flow">Flow</option>
+              </select>
+            </label>
+            <p className="sub">
+              {format === "flow"
+                ? "Flow test-case saving is not available yet. Select CSV to save local drafts and download them."
+                : format === "csv"
+                  ? "The agent saves generated cases here as local drafts. Review them and download the CSV for Excel. No tests are executed."
+                  : "Choose a format before asking the agent to create test cases."}
+            </p>
+            {!!story.cases.length && (
+              <a
+                href={
+                  "/api" +
+                  base +
+                  "/stories/" +
+                  encodeURIComponent(story.id) +
+                  "/cases.csv"
+                }
+                download
+              >
+                Download CSV
+              </a>
+            )}
+          </div>
+        )}
         <div className="tabs">
           <button
             className={!showIssues ? "active" : ""}
@@ -283,7 +339,7 @@ export function StoryDetails({
             <p className="sub">
               No saved test cases for {story.id}.{" "}
               {stage === "analysis"
-                ? "Ask the agent to propose scenarios, then save each case as a draft."
+                ? "Choose CSV and ask the agent to generate test cases. Saved cases will appear here automatically."
                 : "Start with a test case in Test Analysis."}
             </p>
           )}
@@ -404,7 +460,12 @@ export function StoryDetails({
             <button
               className="primary"
               aria-label="Send message"
-              disabled={busy || !draft.trim() || !!outstanding.length}
+              disabled={
+                busy ||
+                !draft.trim() ||
+                !!outstanding.length ||
+                (stage === "analysis" && format !== "csv")
+              }
             >
               <Icon name="send" size={17} />
             </button>

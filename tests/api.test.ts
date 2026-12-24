@@ -773,3 +773,69 @@ test("inline chat binds the source and isolates story, stage, owner and general 
     ),
   );
 });
+
+test("CSV export is private and format selection cannot publish Flow cases", async () => {
+  const key = "FL-2901";
+  await query(
+    "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES($1,'FL',$2,'CSV source','content','v1')",
+    [key, id],
+  );
+  const payload = {
+    agent: "analysis",
+    storyId: key,
+    message: "Generate",
+    requestKey: randomUUID(),
+    analysisFormat: "flow",
+  };
+  const rejected = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/runs",
+    headers,
+    payload,
+  });
+  assert.equal(rejected.statusCode, 409);
+  assert.match(rejected.body, /not available yet/);
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/FL/runs",
+        headers,
+        payload: { ...payload, storyId: undefined, analysisFormat: "csv" },
+      })
+    ).statusCode,
+    400,
+  );
+  const create = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/cases",
+    headers,
+    payload: {
+      sourceId: key,
+      title: "CSV case",
+      steps: [{ action: "Open", data: "", expected: "Visible" }],
+    },
+  });
+  assert.equal(create.statusCode, 201);
+  const url = `/api/projects/FL/stories/${key}/cases.csv`;
+  const exported = await app.inject({ url, headers });
+  assert.equal(exported.statusCode, 200);
+  assert.match(exported.headers["content-type"]!, /text\/csv/);
+  assert.match(exported.body, /CSV case/);
+  assert.match(exported.body, /Not run/);
+  assert.equal(
+    (
+      await app.inject({
+        url,
+        headers: { ...headers, cookie: "session=" + sid2 },
+      })
+    ).statusCode,
+    404,
+  );
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  assert.equal(
+    (await app.inject({ url: url.replace("/FL/", "/JM3/"), headers }))
+      .statusCode,
+    403,
+  );
+});

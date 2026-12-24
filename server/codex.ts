@@ -190,7 +190,7 @@ export async function runCodex(
 }
 export const instructions: Record<string, string> = {
   analysis:
-    "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules.",
+    "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules. For test-case creation ask which format the user wants: CSV or Flow. Direct them to open the story in Test Analysis and select the format there. Flow test-case saving is not available yet. Only the CSV structured response contract, when supplied, enables automatic local case saving.",
   executor:
     "Help the tester review steps and evidence. The Browser test execution panel can prepare and execute reviewed plans using Playwright. This chat cannot start execution; direct the tester to that panel. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
   automation:

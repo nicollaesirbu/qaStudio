@@ -247,6 +247,18 @@ export async function buildApp() {
         reject(404, "Import this story in the selected project first.");
       input.sourceIds = [input.storyId];
     }
+    if (input.analysisFormat) {
+      if (input.agent !== "analysis" || !input.storyId)
+        reject(
+          400,
+          "Choose a story in Test Analysis before selecting a test-case format.",
+        );
+      if (input.analysisFormat === "flow")
+        reject(
+          409,
+          "Flow test-case saving is not available yet. Select CSV to save local drafts and download them.",
+        );
+    }
     const c = await db.connect();
     try {
       await c.query("BEGIN");
