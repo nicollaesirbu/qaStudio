@@ -30,7 +30,7 @@ const decision = z.union([
     .strict(),
 ]);
 export const reasons = {
-  login: "Sign in to the target and save the browser session before retrying.",
+  login: "The application requires additional authentication.",
   unsupported: "This step requires an unsupported browser interaction.",
   ambiguous:
     "The agent could not identify a unique control or a reliable check.",

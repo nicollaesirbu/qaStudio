@@ -200,6 +200,7 @@ export async function executePlan(opts: {
       title: string;
       steps: { action: string; data: string; expected: string }[];
     };
+    prepare?: (page: Page) => Promise<void>;
     ask: (prompt: string) => Promise<string>;
   };
   onStep: (results: any[]) => Promise<void>;
@@ -219,6 +220,12 @@ export async function executePlan(opts: {
     if (opts.live && response?.ok()) {
       // Client-rendered targets may still have an empty root at DOMContentLoaded.
       await session.page.locator("body").waitFor({ state: "visible" });
+      try {
+        await opts.live.prepare?.(session.page);
+      } catch {
+        setupError =
+          "Target sign-in or session unavailable. No test actions were performed.";
+      }
     }
     if (opts.live && !response?.ok())
       setupError =

@@ -1,3 +1,5 @@
+import { prepareTarget } from "./headless-target";
+import type { Page } from "playwright";
 import { liveSteps } from "./live-browser";
 import { runConfigured } from "./ai-settings";
 import { savedBrowserAuth } from "./browser-auth";
@@ -94,7 +96,9 @@ export async function executionTick() {
           current.revision !== r.snapshot.revision))
     )
       throw Error("Case changed. Prepare a new execution.");
-    const storageState = await savedBrowserAuth(r.user_id, r.project, r.target);
+    const storageState = r.snapshot.chatMessage
+      ? undefined
+      : await savedBrowserAuth(r.user_id, r.project, r.target);
     if (r.state === "queued_plan") {
       if (!(await codexStatus(r.user_id)).available)
         throw Error("Codex CLI is not connected.");
@@ -139,6 +143,18 @@ export async function executionTick() {
       const live = r.snapshot.chatMessage
         ? {
             snapshot: r.snapshot,
+            prepare: async (page: Page) => {
+              r.build = await prepareTarget(
+                page,
+                r.project,
+                r.target,
+                abort.signal,
+              );
+              await query(
+                "UPDATE browser_executions SET build=$2 WHERE id=$1 AND state='running'",
+                [r.id, r.build],
+              );
+            },
             ask: async (prompt: string) => {
               const answer = await runConfigured(
                 prompt,

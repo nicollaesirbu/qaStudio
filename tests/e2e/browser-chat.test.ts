@@ -11,7 +11,8 @@ test("story chat drives a changing browser, persists Passed, Failed and Blocked 
     res.end(
       req.url === "/next"
         ? "<p data-testid=\"result\">Opened</p><button onclick=\"document.querySelector('p').innerText='Saved'\">Save</button>"
-        : "<button onclick=\"location.href='/next'\">Open</button>",
+        : '<meta name="app-version" content="fixture-12">' +
+            "<button onclick=\"location.href='/next'\">Open</button>",
     );
   });
   await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
@@ -27,23 +28,15 @@ test("story chat drives a changing browser, persists Passed, Failed and Blocked 
         await page
           .getByRole("textbox", { name: "Ask Test Executor about FL-901" })
           .fill("Execute the tests");
-        await page.getByRole("button", { name: "Send message" }).click();
-        const run = page.getByRole("button", { name: "Execute 3 tests" });
-        await page.getByLabel("Target URL").fill(new URL(page.url()).origin);
-        await page.getByLabel("Tested build").fill("fixture-12");
-        await run.click();
-        await expect(
-          page.getByText("QA Studio itself cannot be an execution target."),
-        ).toBeVisible();
-        await page
-          .getByLabel("Target URL")
-          .fill("http://127.0.0.1:" + (target.address() as any).port);
+        await expect(page.getByText("Run in browser")).toHaveCount(0);
         const submitted = page.waitForResponse(
           (r) => r.url().endsWith("/browser-runs") && r.ok(),
         );
-        await run.click();
+        await page.getByRole("button", { name: "Send message" }).click();
+        await expect(page.getByLabel("Target URL")).toHaveCount(0);
         const queued = await submitted;
         const payload = queued.request().postDataJSON();
+        expect(Object.keys(payload).sort()).toEqual(["message", "requestKey"]);
         const replay = await page.request.post(queued.url(), {
           data: payload,
           headers: { origin: new URL(page.url()).origin },
@@ -51,11 +44,14 @@ test("story chat drives a changing browser, persists Passed, Failed and Blocked 
         expect(await replay.json()).toEqual(await queued.json());
         const results = page.locator(".browserResults");
         await expect(results).toBeVisible();
-        await expect(
-          results.getByRole("link", { name: "Download report" }),
-        ).toHaveCount(3, { timeout: 45000 });
+        await expect(results).toContainText("1 Passed · 1 Failed · 1 Blocked", {
+          timeout: 45000,
+        });
+        await expect(results.getByText("Step 2 · Passed")).toBeHidden();
         await page.reload();
         await stage.click();
+        await expect(results).toContainText("1 not run · Needs clarification");
+        await results.getByText("Results and evidence").click();
         await expect(results).toContainText("Passed · 2/2 steps");
         await expect(results).toContainText("Failed · 1/1 steps");
         await expect(results).toContainText("Blocked · 1/1 steps");
@@ -91,15 +87,28 @@ test("story chat drives a changing browser, persists Passed, Failed and Blocked 
           },
         );
         expect(foreign.status()).toBe(409);
+        const empty = page.getByRole("textbox", {
+          name: "Ask Test Executor about FL-902",
+        });
+        await empty.fill("Rulează testele");
+        await empty.press("Enter");
+        await expect(
+          page.getByText("Blocked — this story has no saved cases."),
+        ).toBeVisible();
       },
       {
         analysis: true,
+        webTarget: "http://127.0.0.1:" + (target.address() as any).port,
         setup: async (client) => {
           for (const id of ["FL-901", "FL-902"])
             await client.query(
               "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES($1,'FL','owner','Browser case','Test','1')",
               [id],
             );
+          await client.query(
+            "INSERT INTO cases(id,user_id,project,source_id,title,functional_hash,steps,needs_clarification) VALUES($1,'owner','FL','FL-901','Unclear',$2,'[]',true)",
+            [randomUUID(), randomUUID()],
+          );
           for (const [title, steps] of Object.entries({
             Happy: [
               ["Open", "Opened"],

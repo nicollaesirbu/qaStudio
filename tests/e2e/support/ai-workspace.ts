@@ -28,6 +28,7 @@ export async function withAIWorkspace(
   run: (page: Page) => Promise<void>,
   options: {
     analysis?: boolean;
+    webTarget?: string;
     setup?: (client: pg.Client) => Promise<void>;
   } = {},
 ) {
@@ -78,6 +79,7 @@ export async function withAIWorkspace(
           ...process.env,
           DATABASE_URL: url.href,
           APP_ORIGIN: origin,
+          QA_STUDIO_FL_WEB_TARGET: options.webTarget || "http://127.0.0.1:1/",
           PORT: String(port),
           CODEX_EXECUTABLE: resolve("tests/e2e/fixtures/codex-catalog.cjs"),
           CODEX_LOCAL_ENABLED: "true",

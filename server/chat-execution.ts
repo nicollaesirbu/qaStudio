@@ -2,26 +2,14 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db, query } from "./db";
 import { storyKey, functionalHash } from "./domain";
-import { targetURL } from "./execution-plan";
+import { headlessTarget, flowDev } from "./headless-target";
+import { executionCommand } from "../execution-command";
 import { codexStatus } from "./codex";
 
 const input = z
   .object({
     requestKey: z.string().uuid(),
-    target: z.string().url().max(1000),
-    environment: z.string().trim().min(1).max(100),
-    build: z.string().trim().min(1).max(200),
-    cases: z
-      .array(
-        z
-          .object({
-            id: z.string().uuid(),
-            revision: z.number().int().positive(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(100),
+    message: z.string().trim().max(200).refine(executionCommand),
   })
   .strict();
 
@@ -37,25 +25,13 @@ export async function queueChatExecution(
     });
   storyKey.parse(story);
   const b = input.parse(body);
-  let target;
-  try {
-    target = targetURL(b.target);
-  } catch (error) {
-    throw Object.assign(error as Error, { statusCode: 400 });
-  }
+  const target = headlessTarget(project);
   const conflict = (message: string): never => {
     throw Object.assign(Error(message), { statusCode: 409 });
   };
   if (!(await codexStatus(user)).available)
     conflict("Connect Codex CLI before running browser tests.");
-  const fingerprint = functionalHash([
-    project,
-    story,
-    target,
-    b.environment,
-    b.build,
-    b.cases,
-  ]);
+  const fingerprint = functionalHash([project, story, target, b.message]);
   const conn = await db.connect();
   try {
     await conn.query("BEGIN");
@@ -84,35 +60,26 @@ export async function queueChatExecution(
       conflict("A browser run is already active for this story.");
     const { rows } = await conn.query(
       `SELECT c.*,s.revision AS source_revision FROM cases c JOIN sources s ON (c.user_id,c.project,c.source_id)=(s.user_id,s.project,s.id)
- WHERE c.user_id=$1 AND c.project=$2 AND c.source_id=$3 AND c.id=ANY($4::uuid[]) FOR SHARE`,
-      [...params, b.cases.map((c) => c.id)],
+ WHERE c.user_id=$1 AND c.project=$2 AND c.source_id=$3 ORDER BY c.created_at,c.id FOR SHARE`,
+      params,
     );
-    if (
-      rows.length !== b.cases.length ||
-      !b.cases.every((c) =>
-        rows.some(
-          (r) =>
-            r.id === c.id &&
-            r.revision === c.revision &&
-            !r.needs_clarification,
-        ),
-      )
-    )
+    const eligible = rows.filter((c) => !c.needs_clarification);
+    if (!eligible.length)
       conflict(
-        "Selection changed, needs clarification or is unavailable. Review the current cases.",
+        rows.length
+          ? "Blocked — all saved cases need clarification."
+          : "Blocked — this story has no saved cases.",
       );
     const messageId = (
       await conn.query(
         "INSERT INTO messages(user_id,project,story_id,agent,role,body) VALUES($1,$2,$3,'executor','user',$4) RETURNING id",
-        [
-          ...params,
-          `Execute ${rows.length} selected browser test(s) for ${story}.`,
-        ],
+        [...params, b.message],
       )
     ).rows[0].id;
-    for (const [i, selected] of b.cases.entries()) {
+    for (const [i, selected] of eligible.entries()) {
       const snapshot = {
-        ...rows.find((r) => r.id === selected.id),
+        ...selected,
+        chatExcluded: rows.length - eligible.length,
         chatMessage: messageId,
         chatFingerprint: fingerprint,
       };
@@ -126,8 +93,8 @@ export async function queueChatExecution(
           selected.id,
           snapshot,
           target,
-          b.environment,
-          b.build,
+          target === flowDev ? "Dev" : "Web",
+          "Not captured",
           i === 0 ? b.requestKey : randomUUID(),
         ],
       );
@@ -150,7 +117,7 @@ export async function attachExecutions(
 ) {
   if (!messages.length) return;
   const rows = await query(
-    `SELECT snapshot->>'chatMessage' AS message, snapshot->>'title' AS title,snapshot->>'revision' AS revision,
+    `SELECT snapshot->>'chatMessage' AS message,(snapshot->>'chatExcluded')::integer AS excluded, snapshot->>'title' AS title,snapshot->>'revision' AS revision,
  jsonb_array_length(snapshot->'steps') AS total, id,state,verdict,reason,target,environment,build,ai_configuration,created_at,
  (SELECT jsonb_agg(jsonb_build_object('step',s->'step','status',s->'status','actual',s->'actual','expected',s->'expected','evidence',s->'evidence')) FROM jsonb_array_elements(results) s) AS steps
  FROM browser_executions WHERE user_id=$1 AND project=$2 AND snapshot->>'source_id'=$3 AND snapshot->>'chatMessage'=ANY($4::text[]) ORDER BY created_at`,

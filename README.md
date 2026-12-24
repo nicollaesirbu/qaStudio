@@ -36,7 +36,7 @@ Choose a project and use **Add story** to import an issue from Flow. Each row sh
 - Click a case title to inspect saved steps, data and expected results. **Needs clarification** is a manual local flag per case. **New draft** opens the case editor with the story selected.
 - Test Executor counts the latest recorded outcome for each case with matching functional steps. Its details start with failed and blocked cases when present. Automation coverage counts cases with a passing validation and a saved commit for those steps.
 - **Needs attention** includes stories with failed, blocked or flagged cases. **Complete** requires at least one case, all passed, all covered and no outstanding flags. Other stories appear under **In progress**.
-- Enter sends a message and Shift+Enter adds a line. In a story’s Test Executor chat, **Run in browser** opens the execution controls. Ordinary messages remain advisory. Validation and Git operations require explicit actions. QA leads can open **Regression Runner** under the project selector.
+- Enter sends a message and Shift+Enter adds a line. In a story’s Test Executor chat, `Execute the tests` immediately starts a headless run. Ordinary messages remain advisory. Validation and Git operations require explicit actions. QA leads can open **Regression Runner** under the project selector.
 
 ## Implemented
 
@@ -117,13 +117,15 @@ References
 - https://learn.chatgpt.com/docs/non-interactive-mode
 - https://learn.chatgpt.com/docs/app-server
 
-## Browser execution from a story chat (0.12)
+## Headless browser execution from story chat (0.13)
 
-Open the story’s **Test Executor** chat and type `Execute the tests`, `Rulează testele` or `/run`, or choose **Run in browser**. Confirm the target URL, environment, build and selected saved cases in chat. Select **Execute** to start. For private targets use **Open sign-in** and **Save session** first. Only the local owner can launch a run. Use isolated test accounts and non-sensitive data. Actions can change the application. The agent sends visible UI observations and case data to Codex.
+Send `Execute the tests`, `Rulează testele` or `/run` in a story’s **Test Executor** chat. The command immediately queues all eligible cases from that story. Cases needing clarification are counted separately. Actions can change test data. Use isolated test accounts and non-sensitive data. The agent sends visible page observations and saved case steps to Codex.
 
-Each case opens a fresh headless Chrome context. Codex chooses one action at a time from the latest page contents. QA Studio controls the browser through the Playwright library without generating scripts or launching a test suite. A separate model check compares the actions and assertions with the original step. Only the browser can satisfy those assertions. Review the mapping and evidence before using a result for automation. Ambiguous or unsupported actions block the step. Later steps in that case depend on it. The remaining cases continue independently. A batch accepts up to 100 cases without open clarifications and each step allows up to 15 actions.
+For FL the worker opens Flow Dev, reads the app-version metadata and signs in with the existing QA_A test account from `~/QAAgent/playwright-regression/.env` exclusively on the pinned Flow Dev origin. The worker never sends sign-in fields to Codex. Each chat case uses a fresh context without importing manual sessions. A missing account or failed sign-in blocks execution. Missing version metadata is reported as “Not captured”. Other projects require a known deployment target (`QA_STUDIO_<PROJECT>_WEB_TARGET`) and never inherit Flow credentials.
 
-Use **Cancel test** to stop an individual case. Expand a step in the conversation to inspect the screenshot and DOM checks or download the case report. Reloading the story restores the results. The existing panel also lists these executions. Run `npm test` and, after `npm run build`, `npm run test:e2e` with a dedicated migrated database. The chat E2E uses real Chrome, an isolated target and a controlled Codex provider.
+Each case opens a fresh headless Chrome context. Codex chooses one action at a time from the latest page contents. QA Studio controls the browser through the Playwright library without generating scripts or launching a test suite. A separate model check compares the actions and assertions with the original step. Only the browser can satisfy those assertions. Review the mapping and evidence before using a result for automation. Ambiguous or unsupported actions block the step. Later steps in that case depend on it. The remaining cases continue independently. Each step allows up to 15 actions.
+
+Open **Progress and cancellation** to stop an individual case. Chat shows the final totals. Expand **Results and evidence** and a step to inspect the screenshot and DOM checks or download the case report. Reloading the story restores the results. The existing panel also lists these executions. Run `npm test` and, after `npm run build`, `npm run test:e2e` with a dedicated migrated database. The chat E2E uses real Chrome, an isolated target and a controlled Codex provider.
 
 ## Reviewed browser plans (0.3)
 

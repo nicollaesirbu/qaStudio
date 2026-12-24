@@ -1,5 +1,6 @@
 import { Fragment } from "react";
-import { BrowserSetup, BrowserResults, executionCommand } from "./BrowserChat";
+import { executionCommand } from "../execution-command";
+import { BrowserResults } from "./BrowserChat";
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icons";
@@ -95,7 +96,7 @@ export function StoryDetails({
     [only, setOnly] = useState(
       stage === "executor" && story.cases.some((c) => concern(c, stage)),
     );
-  const [setup, setSetup] = useState(false);
+
   const executions = messages.flatMap((m) => m.executions || []);
   const running = executions.some((r) =>
     ["queued", "running"].includes(r.state),
@@ -169,25 +170,23 @@ export function StoryDetails({
       (stage === "analysis" && format !== "csv")
     )
       return;
-    if (stage === "executor" && executionCommand(draft)) {
-      if (running) {
-        setError("A browser run is already active for this story.");
-        return;
-      }
-      setSetup(true);
-      setError("");
-      return;
-    }
     void act(async () => {
-      await api(base + "/runs", {
-        storyId: story.id,
-        agent: stage,
-        ...(stage === "analysis" ? { analysisFormat: format } : {}),
-        message: draft,
-        provider,
-        platforms: project === "JM3" ? ["android", "ios"] : ["web"],
-        requestKey: crypto.randomUUID(),
-      });
+      if (stage === "executor" && executionCommand(draft)) {
+        if (running) throw Error("Tests are already running for this story.");
+        await api(base + "/stories/" + story.id + "/browser-runs", {
+          message: draft.trim(),
+          requestKey: crypto.randomUUID(),
+        });
+      } else
+        await api(base + "/runs", {
+          storyId: story.id,
+          agent: stage,
+          ...(stage === "analysis" ? { analysisFormat: format } : {}),
+          message: draft,
+          provider,
+          platforms: project === "JM3" ? ["android", "ios"] : ["web"],
+          requestKey: crypto.randomUUID(),
+        });
       if (drafts.get(key) === draft) drafts.delete(key);
       setDraft("");
       await Promise.all([update(), refresh()]);
@@ -434,31 +433,6 @@ export function StoryDetails({
             </p>
           )}
         </div>
-        {stage === "executor" &&
-          (setup ? (
-            <BrowserSetup
-              base={base}
-              story={story}
-              last={executions.at(-1)}
-              close={() => setSetup(false)}
-              done={async () => {
-                if (executionCommand(draft)) {
-                  setDraft("");
-                  drafts.delete(key);
-                }
-                setSetup(false);
-                await Promise.all([update(), refresh()]);
-              }}
-            />
-          ) : (
-            <button
-              className="link"
-              disabled={busy || running}
-              onClick={() => setSetup(true)}
-            >
-              {running ? "Browser execution in progress" : "Run in browser"}
-            </button>
-          ))}
         {outstanding.map((r) => (
           <div className="between" key={r.id}>
             <small role="status">Request {r.state}</small>

@@ -1505,41 +1505,6 @@
   }
 }
 
-.browserSetup {
-  background: #f4faf7;
-  border: 1px solid #d1e4d8;
-  border-radius: 10px;
-  padding: 12px;
-  display: grid;
-  gap: 10px;
-  font-size: 13px;
-}
-.browserSetup .between {
-  gap: 10px;
-}
-.browserSetup label {
-  min-width: 0;
-  display: block;
-  flex: 1;
-}
-.browserSetup input:not([type="checkbox"]) {
-  width: 100%;
-  margin-top: 4px;
-}
-.browserSetup input[type="checkbox"] {
-  width: auto;
-  accent-color: var(--green);
-  margin-right: 8px;
-}
-.browserCases {
-  max-height: 140px;
-  overflow: auto;
-}
-.browserCases label {
-  padding: 5px 0;
-  overflow-wrap: anywhere;
-}
-.browserSetup .link,
 .browserResults a {
   margin-right: 12px;
 }
@@ -1547,7 +1512,7 @@
   font-size: 13px;
   line-height: 1.65;
 }
-.browserResults > div {
+.browserResults > details > div {
   padding: 8px 0;
   border-top: 1px solid #d1e4d8;
 }

@@ -192,7 +192,7 @@ export const instructions: Record<string, string> = {
   analysis:
     "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules. For test-case creation ask which format the user wants: CSV or Flow. Direct them to open the story in Test Analysis and select the format there. Flow test-case saving is not available yet. Only the CSV structured response contract, when supplied, enables automatic local case saving.",
   executor:
-    "Help the tester review steps and evidence. In a story's Test Executor chat, use Run in browser or type Execute the tests to open the inline browser settings. Only the explicit run action starts real browser work. Ordinary messages are advisory. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
+    "Help the tester review steps and evidence. In a story's Test Executor chat, the exact command Execute the tests starts headless execution directly. Never ask for browser configuration or claim an advisory reply started a run. Ordinary messages are advisory. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
   automation:
     "Review automation requirements and supplied Passed evidence. The Test Automation panel generates tests from verified executor plans, validates them and commits on a separate branch. Direct the tester there to start jobs. Preserve every business assertion. Never claim this chat has modified files. Pull Requests and automatic merging are disabled.",
   regression:
