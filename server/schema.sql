@@ -91,6 +91,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS native_analysis_active ON native_analyses(run_
 CREATE INDEX IF NOT EXISTS native_analysis_queue ON native_analyses(state,created_at);
 
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS needs_clarification boolean NOT NULL DEFAULT false;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS analysis_origin jsonb;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS story_id text;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 CREATE INDEX IF NOT EXISTS story_messages ON messages(user_id,project,agent,story_id,id DESC);

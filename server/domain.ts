@@ -13,7 +13,7 @@ export const storyKey = z
 export const runInput = z.object({
   agent: z.enum(agents),
   storyId: storyKey.optional(),
-  analysisFormat: z.enum(["csv", "flow"]).optional(),
+  analysisFormat: z.enum(["csv", "xlsx", "flow"]).optional(),
   sourceIds: z
     .array(z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/))
     .max(3)

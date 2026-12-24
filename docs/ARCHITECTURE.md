@@ -50,7 +50,7 @@ flowchart LR
 | Retrieval              | Generate local 384-dimensional embeddings and search pgvector                                       | `server/embedding.ts`, source/search routes in `server/app.ts` |
 | Persistence/bootstrap  | Schema, database access, migrations and local processes                                             | `server/schema.sql`, `server/db.ts`, `scripts/`                |
 
-There is no message broker or vector database service separate from PostgreSQL. The queues are database rows. Advisory locks serialize claims within each queue; a single local worker services browser jobs and chat jobs. A separate regression service serializes whole regression workflows while each web attempt may use one to four browser workers. The general worker remains available during regression. This is not yet a general resource scheduler or a device lease system.
+There is no message broker or vector database service separate from PostgreSQL. The queues are database rows. Advisory locks serialize claims within each queue. A single local worker runs bounded lanes for separate story conversations and explicitly isolated browser cases. Normal browser work is exclusive. Unsupported isolated prerequisites can complete without a browser. See [the workflow guide](STORY_WORKFLOW.md). A separate regression service serializes whole regression workflows while each web attempt may use one to four browser workers. The general worker remains available during regression. This is not yet a general resource scheduler or a device lease system.
 
 ## Browser execution lifecycle
 

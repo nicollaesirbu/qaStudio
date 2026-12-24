@@ -1,7 +1,17 @@
 import { useAccess } from "./workspace";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Icon, type IconName } from "./Icons";
 import { api, names, type Agent } from "./workspace";
+const StoryWorkflow = lazy(async () => ({
+  default: (await import("./StoryWorkflow")).StoryWorkflow,
+}));
 import { StoryDetails } from "./StoryDetails";
 
 export type Stage = Exclude<Agent, "regression">;
@@ -16,6 +26,9 @@ export type CaseInfo = {
   automated: boolean;
   automationState: string | null;
   executionState: string | null;
+  executionId?: string | null;
+  browserEvidence?: boolean;
+  sourceChanged?: boolean;
 };
 export type Story = {
   id: string;
@@ -28,6 +41,7 @@ export type Props = {
   drafts: Map<string, string>;
   project: string;
   user: string;
+  userId: string;
   codex: boolean;
   provider: string;
   setProvider: (p: string) => void;
@@ -69,7 +83,7 @@ function Summary({ list }: { list: Row[] }) {
     ],
     [
       "exec",
-      "Tests executed",
+      "Cases with a verdict",
       <>
         {m.executed} <em>/ {m.total}</em>
       </>,
@@ -258,6 +272,7 @@ export function StoryBoard(props: Props) {
     [filter, setFilter] = useState(0),
     [sort, setSort] = useState("recent"),
     [open, setOpen] = useState<{ id: string; stage: Stage }>(),
+    [workflow, setWorkflow] = useState(false),
     [adding, setAdding] = useState(false),
     [key, setKey] = useState(""),
     [saving, setSaving] = useState(false);
@@ -316,19 +331,54 @@ export function StoryBoard(props: Props) {
             {project === "FL" ? "Intra-Hub" : project}.
           </p>
         </div>
-        <button
-          className="btn primary"
-          aria-expanded={adding}
-          disabled={viewer}
-          onClick={() => {
-            setAdding(!adding);
-            setImportError("");
-          }}
-        >
-          <Icon name={adding ? "close" : "plus"} />
-          {adding ? "Close" : "Add story"}
-        </button>
+        <div className="actions workflowActions">
+          {project === "FL" && !viewer && (
+            <button
+              className="btn"
+              aria-expanded={workflow}
+              onClick={() => {
+                setWorkflow(!workflow);
+                setAdding(false);
+                setOpen(undefined);
+              }}
+            >
+              <Icon name="layers" />
+              Test workflow
+            </button>
+          )}
+          <button
+            className="btn primary"
+            aria-expanded={adding}
+            disabled={viewer}
+            onClick={() => {
+              setWorkflow(false);
+              setAdding(!adding);
+              setImportError("");
+            }}
+          >
+            <Icon name={adding ? "close" : "plus"} />
+            {adding ? "Close" : "Add story"}
+          </button>
+        </div>
       </div>
+      {workflow && (
+        <Suspense fallback={<p role="status">Opening workflow…</p>}>
+          <StoryWorkflow
+            key={JSON.stringify([props.userId, project])}
+            user={props.userId}
+            stories={list}
+            project={project}
+            refresh={load}
+            openAgent={props.openAgent}
+            inspect={(id, stage) => {
+              setSearch("");
+              setFilter(0);
+              setOpen({ id, stage });
+            }}
+            close={() => setWorkflow(false)}
+          />
+        </Suspense>
+      )}
       {adding && (
         <form
           className="importStory"

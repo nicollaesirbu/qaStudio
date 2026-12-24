@@ -1,3 +1,5 @@
+import { startFlowReplayBridge } from "./automation-flow-replay";
+import { usesFlowReplay } from "./automation-replay-contract";
 import { jobAllowed } from "./team-link";
 import { runConfigured } from "./ai-settings";
 import { mkdir, readFile } from "node:fs/promises";
@@ -9,6 +11,7 @@ import {
   canonical,
   digest,
   recommendationSchema,
+  validationArtifactParts,
   recommendationPrompt,
 } from "./automation-contract";
 import { generateCase, verifyReport } from "./automation-generator";
@@ -26,14 +29,19 @@ import {
   git,
 } from "./automation-git";
 import { savedBrowserAuth } from "./browser-auth";
-let controller: AbortController | undefined;
-export const stopAutomation = () => controller?.abort();
+import { claimAutomationJob } from "./automation-queue";
+export { claimAutomationJob };
+const controllers = new Set<AbortController>();
+export const stopAutomation = () => {
+  for (const c of controllers) c.abort();
+};
 export async function validateGenerated(job: any, signal: AbortSignal) {
   const path = worktreePath(job.id);
   await verifyScaffold(path);
   await verifyGenerated(path, job.files, signal);
   if (
-    (await git(path, ["rev-parse", "HEAD"], signal)) !== job.base_commit ||
+    (await git(path, ["rev-parse", "HEAD"], signal)) !==
+      (job.commit_sha || job.base_commit) ||
     (await git(path, ["branch", "--show-current"], signal)) !== job.branch
   )
     throw Error("Automation branch moved.");
@@ -48,20 +56,40 @@ export async function validateGenerated(job: any, signal: AbortSignal) {
     path,
     signal,
   );
-  const artifacts = resolve(automationRoot(), "artifacts", job.id);
-  await mkdir(artifacts, { recursive: true, mode: 0o700 });
-  const state = await savedBrowserAuth(
-    job.user_id,
-    job.project,
-    job.snapshot.execution.target,
+  const artifacts = resolve(
+    automationRoot(),
+    "artifacts",
+    job.id,
+    ...validationArtifactParts(job.validation),
   );
+  await mkdir(artifacts, { recursive: true, mode: 0o700 });
+  const flowReplay = usesFlowReplay(job.snapshot.execution);
+  const state = flowReplay
+    ? undefined
+    : await savedBrowserAuth(
+        job.user_id,
+        job.project,
+        job.snapshot.execution.target,
+      );
   const checks = [];
   for (const [label, workers, repetitions] of [
     ["independent", 1, 1],
     ["repeat-parallel", 2, 2],
   ] as const) {
     const reportPath = resolve(artifacts, label + ".json");
+    const bridge = flowReplay
+      ? await startFlowReplayBridge(
+          job.snapshot.execution,
+          signal,
+          resolve(artifacts, label + "-inventory"),
+          repetitions,
+          undefined,
+          job.manifest.provenance?.stepContractVersion === 1,
+        )
+      : undefined;
     let exited = true;
+    let cleanup:
+      { attempts: number; cleanup: string; identities: string[] } | undefined;
     try {
       await command(
         process.execPath,
@@ -74,6 +102,7 @@ export async function validateGenerated(job: any, signal: AbortSignal) {
         path,
         signal,
         {
+          ...bridge?.env,
           QA_TARGET_URL: job.snapshot.execution.target,
           QA_SPEC: job.manifest.specPath.replace(/^tests\//, ""),
           QA_REPORT_FILE: reportPath,
@@ -82,9 +111,12 @@ export async function validateGenerated(job: any, signal: AbortSignal) {
           EXECUTOR_BROWSER_CHANNEL:
             process.env.EXECUTOR_BROWSER_CHANNEL || "chrome",
         },
+        bridge ? 600000 : 180000,
       );
     } catch {
       exited = false;
+    } finally {
+      if (bridge) cleanup = await bridge.finish();
     }
     let report;
     try {
@@ -96,10 +128,22 @@ export async function validateGenerated(job: any, signal: AbortSignal) {
       throw Error(
         "Generated tests failed or were interrupted. No commit was made.",
       );
-    checks.push({ name: label, ...verifyReport(report, repetitions) });
+    checks.push({
+      name: label,
+      ...verifyReport(report, repetitions),
+      ...(cleanup ? { ownership: cleanup } : {}),
+    });
   }
+  const identities = checks.flatMap((c) => c.ownership?.identities ?? []);
+  if (new Set(identities).size !== identities.length)
+    throw Error("Independent and repeated validation reused owned resources.");
   await verifyGenerated(path, job.files, signal);
   return {
+    runId: job.validation?.runId,
+    reviewedAt: job.validation?.reviewedAt,
+    reviewedBy: job.validation?.reviewedBy,
+    commitSha: job.commit_sha ?? null,
+    history: job.validation?.history ?? [],
     status: "Passed",
     checks,
     filesHash: digest(canonical(job.files)),
@@ -111,42 +155,9 @@ export async function automationTick() {
   let job: any;
   try {
     await conn.query("BEGIN");
-    await conn.query("SELECT pg_advisory_xact_lock(431003)");
-    await conn.query(
-      "UPDATE automation_jobs SET state='interrupted',reason='Worker interrupted. Inspect the retained branch and any remote effects before resubmitting.',updated_at=now() WHERE state IN ('generating','validating','committing','pushing') AND updated_at<now()-interval '30 seconds'",
-    );
-    if (
-      (
-        await conn.query(
-          "SELECT 1 FROM automation_jobs WHERE state IN ('generating','validating','committing','pushing') LIMIT 1",
-        )
-      ).rowCount
-    ) {
-      await conn.query("COMMIT");
-      return false;
-    }
-    job = (
-      await conn.query(
-        "SELECT * FROM automation_jobs WHERE state IN ('queued','queued_validate','queued_commit','queued_push') ORDER BY updated_at FOR UPDATE SKIP LOCKED LIMIT 1",
-      )
-    ).rows[0];
-    if (!job) {
-      await conn.query("COMMIT");
-      return false;
-    }
-    job.active = (
-      {
-        queued: "generating",
-        queued_validate: "validating",
-        queued_commit: "committing",
-        queued_push: "pushing",
-      } as any
-    )[job.state];
-    await conn.query(
-      "UPDATE automation_jobs SET state=$2,updated_at=now() WHERE id=$1",
-      [job.id, job.active],
-    );
+    job = await claimAutomationJob(conn);
     await conn.query("COMMIT");
+    if (!job) return false;
   } catch (e) {
     await conn.query("ROLLBACK");
     throw e;
@@ -154,7 +165,7 @@ export async function automationTick() {
     conn.release();
   }
   const abort = new AbortController();
-  controller = abort;
+  controllers.add(abort);
   const allowed = async () =>
     (await jobAllowed(job, "automate")) &&
     !!(
@@ -177,7 +188,7 @@ export async function automationTick() {
       abort.abort();
     }
   }, 1000);
-  const deadline = setTimeout(() => abort.abort(), 10 * 60 * 1000);
+  const deadline = setTimeout(() => abort.abort(), 25 * 60 * 1000);
   async function finish(state: string, fields: Record<string, unknown>) {
     if (abort.signal.aborted || !(await allowed()))
       throw Error("Operation cancelled or access revoked.");
@@ -258,7 +269,9 @@ export async function automationTick() {
       });
     } else if (job.state === "queued_validate") {
       const validation = await validateGenerated(job, abort.signal);
-      await finish("validated", { validation: JSON.stringify(validation) });
+      await finish(job.commit_sha ? "committed" : "validated", {
+        validation: JSON.stringify(validation),
+      });
     } else if (job.state === "queued_commit") {
       if (
         job.validation?.status !== "Passed" ||
@@ -296,7 +309,7 @@ export async function automationTick() {
       e instanceof Error ? e.message : "Automation operation failed.";
     // Tool stderr and model reasoning are never returned to the UI.
     await query(
-      "UPDATE automation_jobs SET state='blocked',reason=$2,updated_at=now() WHERE id=$1 AND state=$3",
+      "UPDATE automation_jobs SET state='blocked',reason=$2,validation=CASE WHEN $3='validating' THEN jsonb_set(COALESCE(validation,'{}'::jsonb),'{status}','\"Failed\"'::jsonb) ELSE validation END,updated_at=now() WHERE id=$1 AND state=$3",
       [
         job.id,
         reason.startsWith("ENOENT") || reason.startsWith("Unexpected")
@@ -308,7 +321,7 @@ export async function automationTick() {
   } finally {
     clearInterval(heartbeat);
     clearTimeout(deadline);
-    controller = undefined;
+    controllers.delete(abort);
   }
   return true;
 }

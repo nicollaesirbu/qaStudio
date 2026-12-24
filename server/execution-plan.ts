@@ -9,7 +9,14 @@ export const locatorSchema = z.discriminatedUnion("by", [
     .strict(),
   z
     .object({
-      by: z.enum(["label", "text", "testId", "css"]),
+      by: z.literal("text"),
+      value: z.string().min(1).max(500),
+      scope: z.literal("issue-panel").optional(),
+    })
+    .strict(),
+  z
+    .object({
+      by: z.enum(["label", "testId", "css"]),
       value: z.string().min(1).max(500),
     })
     .strict(),
@@ -106,8 +113,11 @@ export function validatePlan(
       throw Error("Dependencies must refer to earlier steps.");
     if (!s.blockedReason && !s.assertions.length)
       throw Error("Every executable step needs an assertion.");
-    for (const a of [...s.actions, ...s.assertions])
+    for (const a of [...s.actions, ...s.assertions]) {
+      if ("locator" in a && "scope" in a.locator)
+        throw Error("Only the live executor can verify a panel scope.");
       if ("path" in a) sameOrigin(a.path, target);
+    }
   });
   return plan;
 }

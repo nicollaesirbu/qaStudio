@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, type AddressInfo, type Socket } from "node:net";
@@ -10,11 +11,17 @@ import { chromium, expect } from "@playwright/test";
 import { teamDatabase } from "./support/team";
 
 test("The verified page can redeem an invitation, connect and chat when later HTTP writes receive plain 401", async (t) => {
-  const { buildApp } = await teamDatabase(t);
+  const { buildApp, query } = await teamDatabase(t);
   const { portal } = await import("../../server/team-portal");
   const studio = await buildApp();
   await studio.ready();
   const email = "member@example.test";
+  const { saveMember } = await import("../../server/team-policy");
+  const { initialGrants } = await import("../../team-policy");
+  const grants = initialGrants();
+  grants.FL.permissions.push("automate");
+  const member = await saveMember(email, grants);
+
   let site = "",
     calls = 0,
     disposed = 0;
@@ -135,6 +142,84 @@ test("The verified page can redeem an invitation, connect and chat when later HT
         expect(channels).toBe(2);
         expect(calls).toBe(1);
         expect(list()[0].active).toBe(true);
+        await t.test(
+          "Team downloads preserve the selected validation across the portal",
+          async () => {
+            const { automationRoot } =
+              await import("../../server/automation-git");
+            const id = randomUUID(),
+              runId = randomUUID(),
+              previous = randomUUID();
+            const artifacts = join(automationRoot(), "artifacts");
+            const location = join(artifacts, id);
+            await mkdir(artifacts, { recursive: true });
+            await mkdir(location, { mode: 0o700 });
+            try {
+              const title = "Check validation history";
+              const validation = {
+                status: "Passed",
+                runId,
+                checks: [],
+                history: [
+                  { status: "Passed", runId: previous, checks: [] },
+                  { status: "Failed", checks: [] },
+                ],
+              };
+              await query(
+                "INSERT INTO automation_jobs(id,user_id,project,category,state,request_key,snapshot,validation) VALUES($1,$2,'FL','wiki','validated',$3,$4,$5)",
+                [
+                  id,
+                  member.id,
+                  randomUUID(),
+                  { execution: { snapshot: { title } } },
+                  validation,
+                ],
+              );
+              for (const label of [runId, previous, "legacy"]) {
+                const directory =
+                  label === "legacy"
+                    ? location
+                    : join(location, "validations", label);
+                await mkdir(directory, { recursive: true });
+                for (const phase of ["independent", "repeat-parallel"])
+                  await writeFile(
+                    join(directory, phase + ".json"),
+                    JSON.stringify({ label, phase }),
+                  );
+              }
+              await page
+                .getByRole("button", { name: "Test Automation", exact: true })
+                .click();
+              await page
+                .getByRole("button", { name: new RegExp(title) })
+                .click();
+              await page
+                .getByText("Previous validation results", { exact: false })
+                .click();
+              for (const [query, expected] of [
+                ["?run=" + previous, previous],
+                ["?legacy=true", "legacy"],
+                ["", runId],
+              ]) {
+                for (const phase of ["independent", "repeat-parallel"]) {
+                  const href =
+                    "/api/automations/" + id + "/validation/" + phase + query;
+                  const received = page.waitForEvent("download", {
+                    timeout: 8000,
+                  });
+                  await page.locator('a[href="' + href + '"]').click();
+                  const file = await received;
+                  expect(await file.failure()).toBeNull();
+                  expect(
+                    JSON.parse(await readFile((await file.path())!, "utf8")),
+                  ).toEqual({ label: expected, phase });
+                }
+              }
+            } finally {
+              await rm(location, { recursive: true, force: true });
+            }
+          },
+        );
         await page.getByText("Sign out").click();
         await expect(invite).toBeVisible();
         expect(disposed).toBe(1);

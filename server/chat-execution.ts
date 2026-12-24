@@ -11,6 +11,17 @@ const input = z
   .object({
     requestKey: z.string().uuid(),
     retryId: z.string().uuid().optional(),
+    ownedOnly: z.literal(true).optional(),
+    selection: z
+      .array(
+        z.strictObject({
+          id: z.string().uuid(),
+          revision: z.number().int().positive(),
+        }),
+      )
+      .min(1)
+      .max(200)
+      .optional(),
     message: z.string().trim().max(200).refine(executionCommand),
   })
   .strict();
@@ -31,6 +42,10 @@ export async function queueChatExecution(
   const conflict = (message: string): never => {
     throw Object.assign(Error(message), { statusCode: 409 });
   };
+  if (b.ownedOnly && (project !== "FL" || target !== flowDev))
+    conflict("Isolated fixture execution requires the Flow Dev target.");
+  if (b.selection && b.retryId)
+    conflict("Choose either selected cases or one previous execution.");
   if (!(await codexStatus(user)).available)
     conflict("Connect your AI provider before running browser tests.");
   const fingerprint = functionalHash([
@@ -39,6 +54,8 @@ export async function queueChatExecution(
     target,
     b.message,
     ...(b.retryId ? [b.retryId] : []),
+    ...(b.selection ? [b.selection] : []),
+    ...(b.ownedOnly ? ["isolated"] : []),
   ]);
   const conn = await db.connect();
   try {
@@ -72,6 +89,15 @@ export async function queueChatExecution(
       params,
     );
     let eligible = rows.filter((c) => !c.needs_clarification);
+    let ownedOnly = b.ownedOnly;
+    if (b.selection) {
+      const selection = new Map(b.selection.map((c) => [c.id, c.revision]));
+      eligible = eligible.filter((c) => selection.get(c.id) === c.revision);
+      if (eligible.length !== b.selection.length)
+        conflict(
+          "A selected case changed, needs clarification or is outside this story. Refresh and review the selection.",
+        );
+    }
     if (b.retryId) {
       const prior = (
         await conn.query(
@@ -79,6 +105,7 @@ export async function queueChatExecution(
           [b.retryId, ...params],
         )
       ).rows[0];
+      ownedOnly = prior?.snapshot.ownedOnly || ownedOnly;
       eligible = eligible.filter(
         (c) =>
           c.id === prior?.case_id &&
@@ -90,6 +117,17 @@ export async function queueChatExecution(
           "The selected case is unavailable, changed or needs clarification. Review the current case.",
         );
     }
+    if (
+      ownedOnly &&
+      eligible.some(
+        (c) =>
+          c.analysis_origin?.revision &&
+          c.analysis_origin.revision !== c.source_revision,
+      )
+    )
+      conflict(
+        "The imported source revision changed. Review the analysis before executing.",
+      );
     if (!eligible.length)
       conflict(
         rows.length
@@ -105,10 +143,12 @@ export async function queueChatExecution(
     for (const [i, selected] of eligible.entries()) {
       const snapshot = {
         ...selected,
-        chatExcluded: b.retryId ? 0 : rows.length - eligible.length,
+        ownedOnly,
+        chatExcluded:
+          b.retryId || b.selection ? 0 : rows.length - eligible.length,
         retryOf: b.retryId,
         excludedCases:
-          i === 0 && !b.retryId
+          i === 0 && !b.retryId && !b.selection
             ? rows
                 .filter((c) => c.needs_clarification)
                 .map(({ id, title, source_id, functional_hash }) => ({

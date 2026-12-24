@@ -125,10 +125,21 @@ if (process.argv.includes("exec")) {
                 history.some((turn) =>
                   turn.body.startsWith("Attached Flow sources,"),
                 )
-              : "Review the clear scenario and the unresolved empty state.",
+              : message.includes("renamed") &&
+                  history.some(
+                    (turn) =>
+                      turn.body.includes("The correct specification opens") &&
+                      turn.body.includes("omittedCases") &&
+                      !turn.body.includes("Private scenario"),
+                  )
+                ? "Reviewed the saved specification steps."
+                : "Review the clear scenario and the unresolved empty state.",
           cases: [
             {
-              title: 'Open "linked", specification',
+              title: message.includes("renamed")
+                ? "Renamed specification case"
+                : 'Open "linked", specification',
+              criterion: "A task links to its specification.",
               needsClarification: false,
               steps: [
                 {
@@ -145,6 +156,9 @@ if (process.argv.includes("exec")) {
             },
             {
               title: "Task without a specification",
+              criterion: "Empty state is unspecified.",
+              clarification:
+                "What should a task without a linked specification show?",
               needsClarification: true,
               steps: [
                 {

@@ -27,7 +27,15 @@ export async function api(path: string, body?: unknown, method = "POST") {
         }),
   });
   const data = await r.json();
-  if (!r.ok) throw Error(data.error || "Request failed");
+  if (!r.ok) {
+    const error = Error(data.error || "Request failed");
+    if (r.status === 429 && r.headers.get("x-ratelimit-remaining") === "0") {
+      throw Object.assign(error, {
+        studioRetryAfter: r.headers.get("retry-after"),
+      });
+    }
+    throw error;
+  }
   return data;
 }
 
@@ -74,7 +82,7 @@ export function installTeamChannel(
     try {
       const { result } = await call("workspace", {
         method: "GET",
-        path: link.pathname.slice(4),
+        path: link.pathname.slice(4) + link.search,
         file: true,
       });
       const bytes = Uint8Array.from(atob(result.bytes), (c) => c.charCodeAt(0));

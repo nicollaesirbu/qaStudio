@@ -131,8 +131,25 @@ export async function withAIWorkspace(
         await page
           .context()
           .addCookies([{ name: "session", value: session, url: origin }]);
-        await page.goto(origin);
-        await run(page);
+        const errors: string[] = [];
+        page.on("response", (response) => {
+          if (
+            response.status() >= 400 &&
+            response.url().startsWith(origin + "/")
+          )
+            errors.push(
+              response.status() + " " + new URL(response.url()).pathname,
+            );
+        });
+        page.on("pageerror", (error) => errors.push(error.name));
+        try {
+          await page.goto(origin);
+          await run(page);
+        } catch (error) {
+          if (errors.length)
+            console.error("Workspace diagnostics", errors.slice(-12));
+          throw error;
+        }
         await mkdir(artifacts, { recursive: true });
         await page.screenshot({
           path: resolve(artifacts, "passed.png"),

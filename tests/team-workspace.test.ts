@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialGrants } from "../team-policy";
@@ -214,4 +215,36 @@ test("Personal imports use only the verified issue endpoint and preserve safe fa
     if (old) process.env.FLOW_EXECUTABLE = old;
     else delete process.env.FLOW_EXECUTABLE;
   }
+});
+
+test("Historical validation downloads accept one read-only selector on a specific automation job", () => {
+  const job = randomUUID(),
+    run = randomUUID();
+  const root = "/automations/" + job + "/validation/";
+  for (const phase of ["independent", "repeat-parallel"]) {
+    const base = root + phase;
+    for (const query of ["?run=" + run, "?legacy=true"]) {
+      assert.ok(allowedRoute(base + query, "GET"));
+      for (const method of ["PATCH", "POST"])
+        assert.equal(allowedRoute(base + query, method), false);
+    }
+    for (const suffix of [
+      "?run=abc",
+      "?run=" + run + "&legacy=true",
+      "?run=" + run + "&run=" + run,
+      "?legacy=false",
+      "?legacy=true#later",
+      "?run=" + run + "%26agent=executor",
+    ]) {
+      assert.equal(allowedRoute(base + suffix, "GET"), false);
+    }
+  }
+  for (const path of [
+    root + "other?run=" + run,
+    "/executions/" + job + "/validation/independent?run=" + run,
+    "/projects/FL/messages?legacy=true",
+    "/automations/abc/validation/independent?legacy=true",
+    "/automations/" + job + "/commit?run=" + run,
+  ])
+    assert.equal(allowedRoute(path, "GET"), false);
 });

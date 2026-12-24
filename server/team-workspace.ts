@@ -26,10 +26,22 @@ const request = z.strictObject({
   file: z.boolean().optional(),
 });
 const project =
-  /^\/projects\/(FL|JM3)\/(stories(?:\/[A-Z][A-Z0-9]*-\d+\/(cases\.csv|browser-runs))?|cases(?:\/[0-9a-f-]+\/(steps|clarification))?|sources|search|messages(?:\/clear)?|runs|executions|automations|automation-repository|regressions|regression-config|mobile-config|mobile-jobs|native-runs)$/;
+  /^\/projects\/(FL|JM3)\/(stories(?:\/[A-Z][A-Z0-9]*-\d+\/(cases\.csv|analysis\.xlsx|browser-runs))?|cases(?:\/[0-9a-f-]+\/(steps|clarification))?|sources|search|messages(?:\/clear)?|runs|executions|automations|automation-repository|regressions|regression-config|mobile-config|mobile-jobs|native-runs)$/;
 const resource =
   /^\/(runs|cases|executions|automations|regressions|mobile-jobs|native-runs)\/[0-9a-f-]+(?:\/(cancel|start|validate|commit|rerun|resume|analyze|report|validation\/[a-z-]+|run-report\/(json|xlsx)|evidence\/[a-zA-Z0-9_-]+(?:\.[a-z]+|\/[a-zA-Z0-9_-]+)|analyses\/[a-f0-9-]+\/cancel|attempts\/\d+))?$/;
+const previousValidation =
+  /^\/automations\/([0-9a-f-]+)\/validation\/(?:independent|repeat-parallel)\?(?:run=([0-9a-f-]+)|legacy=true)$/;
+const uuid = z.string().uuid();
 export function allowedRoute(path: string, method: string) {
+  // Only the two read-only validation report paths accept a history selector.
+  const report = previousValidation.exec(path);
+  if (report)
+    return (
+      method === "GET" &&
+      uuid.safeParse(report[1]).success &&
+      (report[2] === undefined || uuid.safeParse(report[2]).success)
+    );
+
   if (
     !/^\/[A-Za-z0-9_./-]+(?:\?(?:storyId|agent)=[A-Za-z0-9-]+(?:&(?:storyId|agent)=[A-Za-z0-9-]+)?)?$/.test(
       path,
@@ -37,6 +49,7 @@ export function allowedRoute(path: string, method: string) {
   )
     return false;
   const base = path.split("?")[0];
+  if (method !== "GET" && base.endsWith("/analysis.xlsx")) return false;
   if (method !== "GET" && base.endsWith("/mobile-config")) return false;
   return project.test(base) || resource.test(base);
 }
@@ -173,7 +186,7 @@ export class TeamWorkspace {
         return {
           bytes: result.rawPayload.toString("base64"),
           type: result.headers["content-type"],
-          name: name ?? path.split("/").at(-1),
+          name: name ?? path.split("?")[0].split("/").at(-1),
         };
       }
       return result.json();

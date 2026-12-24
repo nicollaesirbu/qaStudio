@@ -9,6 +9,8 @@ import {
   verifiedEvidence,
   digest,
   canonical,
+  beginValidation,
+  validationArtifactParts,
 } from "../server/automation-contract";
 import { generateCase, verifyReport } from "../server/automation-generator";
 import {
@@ -214,6 +216,45 @@ test("Passed evidence compiles to a real Playwright test and commits only its va
     assert.match(commit, /^[a-f0-9]{40}$/);
     assert.equal(await git(repo, ["rev-parse", "main"], signal), base);
     assert.equal(await git(tree.path, ["status", "--porcelain"], signal), "");
+    const originalReport = await readFile(
+      resolve(automationRoot(), "artifacts", id, "independent.json"),
+      "utf8",
+    );
+    const pending = beginValidation(validation, commit, "owner");
+    const revalidated = await validateGenerated(
+      { ...job, commit_sha: commit, validation: pending },
+      signal,
+    );
+    assert.equal(revalidated.status, "Passed");
+    assert.deepEqual(revalidated.history, pending.history);
+    assert.equal(revalidated.commitSha, commit);
+    assert.equal(
+      await readFile(
+        resolve(automationRoot(), "artifacts", id, "independent.json"),
+        "utf8",
+      ),
+      originalReport,
+    );
+    assert.ok(
+      await readFile(
+        resolve(
+          automationRoot(),
+          "artifacts",
+          id,
+          ...validationArtifactParts(pending),
+          "independent.json",
+        ),
+        "utf8",
+      ),
+    );
+    assert.equal(await git(tree.path, ["rev-parse", "HEAD"], signal), commit);
+    await assert.rejects(
+      validateGenerated(
+        { ...job, commit_sha: "f".repeat(40), validation: pending },
+        signal,
+      ),
+      /branch moved/,
+    );
     await writeFile(
       resolve(tree.path, generated.specPath),
       generated.files[generated.specPath] + "// changed\n",

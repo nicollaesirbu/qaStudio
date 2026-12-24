@@ -19,6 +19,11 @@ export type Inventory = {
   key: string;
   name: string;
   issues: Record<string, string>;
+  titles: Record<string, string>;
+  metadata: Record<
+    string,
+    { type: "task"; title: string; status: string | null; url: string }
+  >;
   attempted: boolean;
   cleanup: string;
 };
@@ -42,6 +47,8 @@ export class ProjectFixture {
     key: "QS" + this.id.replaceAll("-", "").slice(0, 8).toUpperCase(),
     name: "QA Studio " + this.id,
     issues: {},
+    titles: {},
+    metadata: {},
     attempted: false,
     cleanup: "No writes",
   };
@@ -65,7 +72,22 @@ export class ProjectFixture {
       throw Error("Flow identity mismatch");
     this.uid = me.uid;
   }
-  async provision(aliases: string[], signal: AbortSignal) {
+  async provision(
+    aliases: string[],
+    signal: AbortSignal,
+    taskTitles: Record<string, string> = {},
+  ) {
+    if (
+      Object.entries(taskTitles).some(
+        ([alias, title]) =>
+          !aliases.includes(alias) ||
+          !title.trim() ||
+          title.trim() !== title ||
+          title.length > 120 ||
+          /^-|[<>@\r\n\0]/.test(title),
+      )
+    )
+      throw Error("Invalid task title");
     await this.verify();
     const { key, name } = this.ledger;
     if (this.ledger.attempted || (await this.project()))
@@ -123,7 +145,9 @@ export class ProjectFixture {
       throw Error("Missing member");
     this.stage = "Create and read back isolated Flow tasks";
     for (const alias of aliases) {
-      const title = alias + " · " + key;
+      const title = taskTitles[alias] ?? alias + " · " + key;
+      this.ledger.titles[alias] = title;
+      await this.save();
       const row = await write(
         "issue",
         "create",
@@ -146,6 +170,13 @@ export class ProjectFixture {
         read.type !== "task"
       )
         throw Error("Task verification failed");
+      this.ledger.metadata[alias] = {
+        type: read.type,
+        title: read.title,
+        status: typeof read.status === "string" ? read.status : null,
+        url: "https://intra-hub-dev.web.app/browse/" + read.key,
+      };
+      await this.save();
     }
   }
   async binding() {
@@ -175,7 +206,12 @@ export class ProjectFixture {
         if (
           items.some(
             (row: any) =>
-              row.projectKey !== key || !row.title.endsWith(" · " + key),
+              row.projectKey !== key ||
+              !Object.entries(this.ledger.issues).some(
+                ([alias, issueKey]) =>
+                  issueKey === row.key &&
+                  this.ledger.titles[alias] === row.title,
+              ),
           )
         )
           throw Error("Unexpected data");

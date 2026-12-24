@@ -147,7 +147,9 @@ export async function runCodex(
     let escalation: ReturnType<typeof setTimeout> | undefined;
     let pending = "",
       bytes = 0,
-      failed = false;
+      failed = false,
+      throttled = false,
+      complete = false;
     const state: CodexAnswer = { text: "", usage: null };
     const decoder = new StringDecoder("utf8");
     const stop = () => {
@@ -182,7 +184,21 @@ export async function runCodex(
         pending = pending.slice(idx + 1);
         try {
           const e = JSON.parse(line);
-          if (e.type === "turn.failed" || e.type === "error") failed = true;
+          if (e.type === "turn.failed" || e.type === "error") {
+            if (
+              /\b429\b|too many requests|rate limit/i.test(
+                String(e.message ?? e.error?.message),
+              )
+            )
+              throttled = true;
+            // A progress notification about a reconnect is not terminal.
+            if (
+              e.type === "turn.failed" ||
+              !/^Reconnecting\.{3}/i.test(e.message ?? "")
+            )
+              failed = true;
+          }
+          if (e.type === "turn.completed") complete = true;
           consumeEvent(e, state);
         } catch {}
       }
@@ -203,6 +219,15 @@ export async function runCodex(
       if (escalation) clearTimeout(escalation);
       signal.removeEventListener("abort", stop);
       if (signal.aborted) return reject(Error("Codex request cancelled."));
+      if (
+        throttled &&
+        (code !== 0 || !complete || !state.text.trim() || failed)
+      )
+        return reject(
+          Error(
+            "Codex rate limit reached (429). Review this request after provider capacity is available. No job was replayed.",
+          ),
+        );
       if (code !== 0 || failed || !state.text.trim())
         return reject(
           Error(
@@ -217,7 +242,7 @@ export async function runCodex(
 }
 export const instructions: Record<string, string> = {
   analysis:
-    "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules. For test-case creation ask which format the user wants: CSV or Flow. Direct them to open the story in Test Analysis and select the format there. Flow test-case saving is not available yet. Only the CSV structured response contract, when supplied, enables automatic local case saving.",
+    "Analyze supplied requirements. Separate clear scenarios from unresolved questions. Draft numbered steps with data and expected results. Do not invent missing business rules. The structured response contract, when present, saves local drafts in Test Analysis. Otherwise direct users requesting test-case creation to select Excel or CSV in the story’s Test Analysis panel. Flow test-case saving is unavailable.",
   executor:
     "Help the tester review steps and evidence. In a story's Test Executor chat, the exact command Execute the tests starts headless execution directly. Never ask for browser configuration or claim an advisory reply started a run. Ordinary messages are advisory. Never claim to have executed a step or assign a verified Passed without supplied evidence.",
   automation:

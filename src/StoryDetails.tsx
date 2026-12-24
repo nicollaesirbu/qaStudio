@@ -1,3 +1,4 @@
+import type { criterionReview } from "../server/analysis-review";
 import { useAccess } from "./workspace";
 import { Fragment } from "react";
 import { executionCommand } from "../execution-command";
@@ -33,12 +34,110 @@ function concern(c: CaseInfo, s: Stage) {
       : !c.automated;
 }
 type Step = { action: string; data: string; expected: string };
-function CaseSteps({ path, revision }: { path: string; revision: number }) {
+type AnalysisFormat = "" | "xlsx" | "csv" | "flow";
+function ConfirmCriterion({
+  path,
+  revision,
+}: {
+  path: string;
+  revision: number;
+}) {
+  const [review, setReview] =
+    useState<ReturnType<typeof criterionReview>>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    api(path)
+      .then(({ review }) => {
+        if (!current) return;
+        if (review && review.revision !== revision)
+          setError("This case has changed. Reopen the latest version.");
+        else setReview(review);
+      })
+      .catch((e) => {
+        if (current) setError(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [path, revision]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!review) return null;
+  const {
+    caseId,
+    functionalHash,
+    sourceId,
+    sourceRevision,
+    criterion,
+    requirement,
+    confirmed,
+  } = review;
+  async function confirm() {
+    setBusy(true);
+    try {
+      const result = await api(path, {
+        caseId,
+        revision,
+        functionalHash,
+        sourceId,
+        sourceRevision,
+        criterion,
+        confirm: true,
+      });
+      setReview(result.review);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="caseSteps">
+      <b>
+        {sourceId} · Imported revision {sourceRevision}
+      </b>
+      <p>{requirement}</p>
+      {requirement !== criterion && (
+        <p>
+          <b>Original excerpt</b>
+          {criterion}
+        </p>
+      )}
+      {confirmed ? (
+        <strong role="status">Manually confirmed for v{revision}</strong>
+      ) : (
+        <>
+          <p>
+            Review the edited steps above. Confirm only if they still test this
+            criterion.
+          </p>
+          <button
+            disabled={busy}
+            className="link"
+            onClick={() => void confirm()}
+          >
+            Confirm criterion for v{revision}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+function CaseSteps({
+  path,
+  revision,
+  review,
+}: {
+  path: string;
+  revision: number;
+  review: boolean;
+}) {
   const [steps, setSteps] = useState<Step[]>(),
     [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    api(path)
+    api(path + "/steps")
       .then((result) => {
         if (!current) return;
         if (result.revision !== revision)
@@ -56,21 +155,26 @@ function CaseSteps({ path, revision }: { path: string; revision: number }) {
   if (!steps) return <small>Loading steps…</small>;
   if (!steps.length) return <small>No saved steps.</small>;
   return (
-    <ol className="caseSteps">
-      {steps.map((step, i) => (
-        <li key={i}>
-          <strong>{step.action}</strong>
-          {step.data && (
+    <>
+      <ol className="caseSteps">
+        {steps.map((step, i) => (
+          <li key={i}>
+            <strong>{step.action}</strong>
+            {step.data && (
+              <div>
+                <b>Data</b> {step.data}
+              </div>
+            )}
             <div>
-              <b>Data</b> {step.data}
+              <b>Expected</b> {step.expected}
             </div>
-          )}
-          <div>
-            <b>Expected</b> {step.expected}
-          </div>
-        </li>
-      ))}
-    </ol>
+          </li>
+        ))}
+      </ol>
+      {review && (
+        <ConfirmCriterion path={path + "/criterion"} revision={revision} />
+      )}
+    </>
   );
 }
 export function StoryDetails({
@@ -104,7 +208,9 @@ export function StoryDetails({
   const running = executions.some((r) =>
     ["queued", "running"].includes(r.state),
   );
-  const [format, setFormat] = useState<"" | "csv" | "flow">("");
+  const [format, setFormat] = useState<AnalysisFormat>("");
+  const localDrafts = format === "xlsx" || format === "csv";
+  const exportPath = "/api" + base + "/stories/" + encodeURIComponent(story.id);
   const [expanded, setExpanded] = useState<string>();
   const sequence = useRef(0),
     box = useRef<HTMLDivElement>(null),
@@ -167,6 +273,17 @@ export function StoryDetails({
       setBusy(false);
     }
   }
+  async function downloadAnalysis() {
+    const response = await fetch(exportPath + "/analysis.xlsx");
+    if (!response.ok)
+      throw Error((await response.json()).error || "Could not download Excel.");
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = story.id + "_test_analysis.xlsx";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
   function send() {
     if (viewer) return;
     if (stage === "executor" && executionCommand(draft) && !can("execute")) {
@@ -178,7 +295,7 @@ export function StoryDetails({
       !draft.trim() ||
       busy ||
       outstanding.length ||
-      (stage === "analysis" && format !== "csv")
+      (stage === "analysis" && !localDrafts)
     )
       return;
     void act(async () => {
@@ -239,35 +356,38 @@ export function StoryDetails({
                 aria-label="Test case format"
                 value={format}
                 disabled={busy || !!outstanding.length}
-                onChange={(e) =>
-                  setFormat(e.target.value as "csv" | "flow" | "")
-                }
+                onChange={(e) => setFormat(e.target.value as AnalysisFormat)}
               >
-                <option value="">Choose CSV or Flow</option>
+                <option value="">Choose a format</option>
+                <option value="xlsx">Excel workbook (.xlsx)</option>
                 <option value="csv">CSV (Excel-compatible)</option>
                 <option value="flow">Flow</option>
               </select>
             </label>
             <p className="sub">
               {format === "flow"
-                ? "Flow test-case saving is not available yet. Select CSV to save local drafts and download them."
-                : format === "csv"
-                  ? "The agent saves generated cases here as local drafts. Review them and download the CSV for Excel. No tests are executed."
+                ? "Flow test-case saving is not available yet. Select Excel or CSV to save local drafts."
+                : localDrafts
+                  ? "The agent saves local drafts here. Excel includes coverage, open decisions, steps and source revisions. Execution starts separately."
                   : "Choose a format before asking the agent to create test cases."}
             </p>
             {!!story.cases.length && (
-              <a
-                href={
-                  "/api" +
-                  base +
-                  "/stories/" +
-                  encodeURIComponent(story.id) +
-                  "/cases.csv"
-                }
-                download
-              >
-                Download CSV
-              </a>
+              <div className="flex">
+                <a
+                  href={exportPath + "/analysis.xlsx"}
+                  download
+                  onClick={(event) => {
+                    if (team) return;
+                    event.preventDefault();
+                    if (!busy) void act(downloadAnalysis);
+                  }}
+                >
+                  Download Excel
+                </a>
+                <a href={exportPath + "/cases.csv"} download>
+                  Download CSV
+                </a>
+              </div>
             )}
           </div>
         )}
@@ -355,7 +475,15 @@ export function StoryDetails({
                 {isOpen && (
                   <CaseSteps
                     key={c.revision}
-                    path={base + "/cases/" + c.id + "/steps"}
+                    path={base + "/cases/" + c.id}
+                    review={
+                      stage === "analysis" &&
+                      !team &&
+                      !viewer &&
+                      !c.needsClarification &&
+                      !c.sourceChanged &&
+                      c.revision > 1
+                    }
                     revision={c.revision}
                   />
                 )}
@@ -366,7 +494,7 @@ export function StoryDetails({
             <p className="sub">
               No saved test cases for {story.id}.{" "}
               {stage === "analysis"
-                ? "Choose CSV and ask the agent to generate test cases. Saved cases will appear here automatically."
+                ? "Choose Excel or CSV and ask the agent to generate test cases. Saved cases will appear here automatically."
                 : "Start with a test case in Test Analysis."}
             </p>
           )}
@@ -559,7 +687,7 @@ export function StoryDetails({
                 busy ||
                 !draft.trim() ||
                 !!outstanding.length ||
-                (stage === "analysis" && format !== "csv")
+                (stage === "analysis" && !localDrafts)
               }
             >
               <Icon name="send" size={17} />

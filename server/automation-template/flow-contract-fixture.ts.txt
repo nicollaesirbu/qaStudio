@@ -1,0 +1,19 @@
+import { test as base } from '@playwright/test';
+import { createHash } from 'node:crypto';
+type StepContract = {sourceStep:unknown;plan:unknown;replay:unknown};
+const digest=(contract:StepContract)=>createHash('sha256').update(JSON.stringify(contract,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)).digest('hex');
+type FlowReplay = { step(index:number,contract:StepContract):Promise<void> };
+export const test=base.extend<{flow:FlowReplay}>({
+ flow:async({},use)=>{
+  const url=process.env.QA_FLOW_REPLAY_URL,token=process.env.QA_FLOW_REPLAY_TOKEN;
+  if(!url||!token||new URL(url).hostname!=='127.0.0.1')throw Error('Run this Flow/Atlas case through QA Studio with its verified host fixture adapter.');
+  const call=async(body:unknown)=>{
+   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),redirect:'error'});
+   if(!response.ok)throw Error('Flow/Atlas replay or verified cleanup failed. Inspect the attempt inventory.');
+   return response.json();
+  };
+  const {id}=await call({action:'start'});
+  try{await use({step:async(index,contract)=>{await call({action:'step',id,index,digest:digest(contract)});}});}
+  finally{await call({action:'close',id});}
+ }
+});

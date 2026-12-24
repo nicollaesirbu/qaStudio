@@ -15,6 +15,7 @@ import {
 } from "./chat-context";
 import { appVersion } from "../version";
 import { aiSettingsRoutes } from "./ai-settings";
+import { analysisRoutes } from "./analysis-report";
 import { storyRoutes } from "./story-board";
 import { nativeRoutes } from "./native-routes";
 import { mobileRoutes } from "./mobile-routes";
@@ -250,6 +251,7 @@ export async function buildApp(
     ],
   }));
   storyRoutes(app, membership);
+  analysisRoutes(app, membership);
   app.post(
     "/api/projects/:project/stories/:story/browser-runs",
     async (req: any) => {
@@ -339,7 +341,7 @@ export async function buildApp(
       if (input.analysisFormat === "flow")
         reject(
           409,
-          "Flow test-case saving is not available yet. Select CSV to save local drafts and download them.",
+          "Flow test-case saving is not available yet. Select Excel or CSV to save local drafts and download them.",
         );
     }
     const c = await db.connect();

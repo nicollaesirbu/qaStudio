@@ -7,7 +7,10 @@ import { randomUUID } from "node:crypto";
 import { query } from "./db";
 import {
   automationInput,
+  beginValidation,
+  validationArtifactParts,
   requirePassed,
+  requireCurrentSource,
   verifiedEvidence,
   canonical,
 } from "./automation-contract";
@@ -43,6 +46,13 @@ export async function loadAutomationSource(
     throw Error(
       "Use the latest verified execution; a newer attempt invalidated this selection.",
     );
+  if (c && (c.analysis_origin || e.snapshot?.source_revision != null)) {
+    const [source] = await query(
+      "SELECT id,revision FROM sources WHERE id=$1 AND user_id=$2 AND project=$3",
+      [c.source_id, user, project],
+    );
+    requireCurrentSource(c, e, source);
+  }
   const plan = requirePassed(c, e, a),
     evidence = await verifiedEvidence(e);
   return { execution: e, plan, evidence };
@@ -199,10 +209,25 @@ export function automationRoutes(
         phase = z
           .enum(["independent", "repeat-parallel"])
           .parse(req.params.phase);
+      const selectedRun = z.string().uuid().optional().parse(req.query.run);
+      const record = selectedRun
+        ? [r.validation, ...(r.validation?.history ?? [])].find(
+            (v) => v?.runId === selectedRun,
+          )
+        : req.query.legacy === "true"
+          ? (r.validation?.history ?? []).find((v: any) => !v.runId)
+          : r.validation;
+      if (!record) fail(404, "Validation run is not available.");
       let data;
       try {
         data = await readFile(
-          resolve(automationRoot(), "artifacts", r.id, phase + ".json"),
+          resolve(
+            automationRoot(),
+            "artifacts",
+            r.id,
+            ...validationArtifactParts(record),
+            phase + ".json",
+          ),
           "utf8",
         );
       } catch {
@@ -222,10 +247,19 @@ export function automationRoutes(
       fail(409, e.message);
     }
     const [updated] = await query(
-      "UPDATE automation_jobs SET state='queued_validate',reason=NULL,updated_at=now() WHERE id=$1 AND state='ready' RETURNING *",
-      [r.id],
+      "UPDATE automation_jobs SET state='queued_validate',reason=NULL,validation=$2,updated_at=now() WHERE id=$1 AND (state IN ('ready','validated') OR (state IN ('committed','blocked') AND commit_sha IS NOT NULL AND branch_url IS NULL)) RETURNING *",
+      [
+        r.id,
+        JSON.stringify(
+          beginValidation(r.validation, r.commit_sha, req.actor.id),
+        ),
+      ],
     );
-    if (!updated) fail(409, "Generated files must be ready for review.");
+    if (!updated)
+      fail(
+        409,
+        "Generated files must be ready, validated, or a retained local commit for review.",
+      );
     await query(
       "INSERT INTO audit(user_id,action,subject) VALUES($1,'automation.validation.approved',$2)",
       [req.actor.id, r.id],

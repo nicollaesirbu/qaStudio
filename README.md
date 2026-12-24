@@ -6,6 +6,8 @@ The release number appears above **QA Studio** in the navigation and in the work
 
 ## Documentation
 
+- [Run the three QA agents on a Flow scope](docs/STORY_WORKFLOW.md)
+- [Test Analysis and Excel coverage](docs/TEST_ANALYSIS.md)
 - [Product plan and agreed policies](docs/PRODUCT_PLAN.md)
 - [Current and target architecture, diagrams and data flow](docs/ARCHITECTURE.md)
 - [Delivery roadmap and acceptance gates](docs/ROADMAP.md)

@@ -1,0 +1,131 @@
+.stories .workflowActions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.flowStage {
+  background: #fff;
+  border: 1px solid #d5e1db;
+  border-radius: 14px;
+  padding: 18px;
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.flowStage p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.flowStage [role="alert"],
+.flowStage [role="alert"] p {
+  color: var(--red);
+}
+.flowStage label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.flowStage textarea,
+.flowStage input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #cadbd3;
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+}
+.scopeEntry,
+.scopeStages,
+.scopeLine {
+  display: grid;
+  gap: 14px;
+  align-items: center;
+}
+.scopeEntry {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 12px 0;
+}
+.scopeStages {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+.scopeStages > div {
+  padding: 14px;
+  background: #f4f9f6;
+  border-radius: 10px;
+}
+.scopeStages h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.scopeStages .btn {
+  margin: 10px 10px 0 0;
+}
+.scopeStages details {
+  max-height: 180px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+.scopeStages summary {
+  color: var(--green);
+  cursor: pointer;
+}
+.scopeList {
+  max-height: 178px;
+  overflow: auto;
+  margin: 14px 0;
+}
+.scopeLine {
+  grid-template-columns: 1fr 1fr 1fr 1fr 0.6fr;
+  padding: 8px 6px;
+  border-top: 1px solid #e5eee8;
+}
+.scopeLine .link {
+  justify-self: start;
+  text-align: left;
+}
+@media (max-width: 1020px) {
+  .scopeStages {
+    grid-template-columns: 1fr;
+  }
+  .scopeEntry {
+    grid-template-columns: 1fr;
+  }
+  .scopeLine {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .stories .heading:has(.workflowActions) {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+}
+.flowStage label.flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flowStage label.flex input[type="checkbox"] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.scopeSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 17px;
+  padding: 10px 12px;
+  background: #eaf5f0;
+  border-radius: 9px;
+}
+.scopeSummary strong {
+  margin-right: auto;
+}
+.scopeDetails {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}

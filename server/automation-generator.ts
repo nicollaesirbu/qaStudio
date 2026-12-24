@@ -1,4 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import {
+  usesFlowReplay,
+  requireFlowReplay,
+} from "./automation-replay-contract";
 import { canonical, digest } from "./automation-contract";
 import type { Plan } from "./execution-plan";
 const template = (name: string) =>
@@ -64,27 +69,47 @@ export function generateCase(
   const id = e.case_id.replaceAll("-", "");
   const dataPath = `src/test-data/${id}.ts`,
     specPath = `tests/${category}/${id}.spec.ts`;
-  const data = { sourceSteps: e.snapshot.steps, plan: plan.steps };
+  const flow = usesFlowReplay(e);
+  if (flow) requireFlowReplay(e);
+  const data = {
+    sourceSteps: e.snapshot.steps,
+    plan: plan.steps,
+    ...(flow
+      ? {
+          adapter: "flow-atlas-host-v1",
+          replay: e.results.map((r: any) => r.replay),
+        }
+      : {}),
+  };
   const spec = [
-    `import { test } from '../../src/fixtures/test';`,
+    `import { test } from '../../src/fixtures/${flow ? "flow-atlas-contract" : "test"}';`,
     `import { data } from '../../src/test-data/${id}';`,
-    `test(${JSON.stringify(e.snapshot.title + " [" + e.case_id + "]")}, async ({ recorded }, testInfo) => {`,
+    `test(${JSON.stringify(e.snapshot.title + " [" + e.case_id + "]")}, async ({ ${flow ? "flow" : "recorded"} }, testInfo) => {`,
     `  testInfo.annotations.push({type:'case',description:${JSON.stringify(e.case_id)}},{type:'execution',description:${JSON.stringify(e.id)}},{type:'functional-version',description:${JSON.stringify(e.snapshot.functional_hash)}});`,
+    ...(flow ? [`  test.setTimeout(600000);`] : []),
     ...plan.steps.flatMap((s, i) => [
       `  await test.step(${JSON.stringify(String(s.step) + ". " + e.snapshot.steps[i].action)}, async () => {`,
-      ...s.actions.map(
-        (_, j) => `    await recorded.action(data.plan[${i}].actions[${j}]);`,
-      ),
-      ...s.assertions.map(
-        (_, j) =>
-          `    await recorded.assertion(data.plan[${i}].assertions[${j}]);`,
-      ),
+      ...(flow
+        ? [
+            `    await flow.step(${i}, { sourceStep: data.sourceSteps[${i}], plan: data.plan[${i}], replay: data.replay[${i}] });`,
+          ]
+        : [
+            ...s.actions.map(
+              (_, j) =>
+                `    await recorded.action(data.plan[${i}].actions[${j}]);`,
+            ),
+            ...s.assertions.map(
+              (_, j) =>
+                `    await recorded.assertion(data.plan[${i}].assertions[${j}]);`,
+            ),
+          ]),
       "  });",
     ]),
     "});",
     "",
   ].join("\n");
   const provenance = {
+    adapter: flow ? "flow-atlas-host-v1" : "recorded-playwright-v1",
     caseId: e.case_id,
     project: e.project,
     sourceId: e.snapshot.source_id,
@@ -99,18 +124,46 @@ export function generateCase(
       step: s.step,
       expected: s.expected,
       actions: s.actions.length,
-      assertions: s.assertions.length,
+      assertions:
+        e.results[s.step - 1]?.assertions?.length ?? s.assertions.length,
+      ...(flow
+        ? {
+            roleOperations: e.results[s.step - 1].operations?.length ?? 0,
+            cleanup: !!e.results[s.step - 1].replay.cleanup,
+          }
+        : {}),
     })),
     planHash: digest(canonical(plan)),
+    ...(flow
+      ? { stepContractVersion: 1, replayHash: digest(canonical(data.replay)) }
+      : {}),
     evidence,
   };
   return {
     files: {
+      ...(flow
+        ? {
+            ["docs/flow-atlas-replay.md"]: readFileSync(
+              new URL(
+                "./automation-template/flow-replay.md.txt",
+                import.meta.url,
+              ),
+              "utf8",
+            ),
+            ["src/fixtures/flow-atlas-contract.ts"]: readFileSync(
+              new URL(
+                "./automation-template/flow-contract-fixture.ts.txt",
+                import.meta.url,
+              ),
+              "utf8",
+            ),
+          }
+        : {}),
       [dataPath]:
         "export const data = " + JSON.stringify(data, null, 2) + ";\n",
       [specPath]: spec,
       [`coverage/${id}.json`]: JSON.stringify(provenance, null, 2) + "\n",
-    },
+    } as Record<string, string>,
     specPath,
     provenance,
   };

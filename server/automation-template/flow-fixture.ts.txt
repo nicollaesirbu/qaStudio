@@ -1,0 +1,16 @@
+import { test as base } from '@playwright/test';
+type FlowReplay = { step(index:number):Promise<void> };
+export const test=base.extend<{flow:FlowReplay}>({
+ flow:async({},use)=>{
+  const url=process.env.QA_FLOW_REPLAY_URL,token=process.env.QA_FLOW_REPLAY_TOKEN;
+  if(!url||!token||new URL(url).hostname!=='127.0.0.1')throw Error('Run this Flow/Atlas case through QA Studio with its verified host fixture adapter.');
+  const call=async(body:unknown)=>{
+   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),redirect:'error'});
+   if(!response.ok)throw Error('Flow/Atlas replay or verified cleanup failed. Inspect the attempt inventory.');
+   return response.json();
+  };
+  const {id}=await call({action:'start'});
+  try{await use({step:async(index)=>{await call({action:'step',id,index});}});}
+  finally{await call({action:'close',id});}
+ }
+});

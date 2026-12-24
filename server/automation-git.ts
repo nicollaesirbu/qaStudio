@@ -24,6 +24,7 @@ export async function command(
   cwd: string,
   signal: AbortSignal,
   extra: NodeJS.ProcessEnv = {},
+  timeoutMs = 180000,
 ) {
   if (signal.aborted) throw Error("Operation cancelled.");
   return new Promise<string>((yes, no) => {
@@ -51,7 +52,7 @@ export async function command(
     const timeout = setTimeout(() => {
       failed = true;
       stop();
-    }, 180000);
+    }, timeoutMs);
     timeout.unref();
     signal.addEventListener("abort", stop, { once: true });
     p.stdout.on("data", (b) => {
@@ -101,7 +102,25 @@ export async function writeFiles(root: string, files: Record<string, string>) {
       parent = await realpath(dirname(resolve(root, name)));
     if (parent !== actualRoot && !parent.startsWith(actualRoot + sep))
       throw Error("Generated path escapes repository.");
-    await writeFile(resolve(root, name), content, { mode: 0o600, flag: "wx" });
+    try {
+      await writeFile(resolve(root, name), content, {
+        mode: 0o600,
+        flag: "wx",
+      });
+    } catch (error: any) {
+      // Reuse the identical compiler-owned shared adapter after integration.
+      if (
+        error.code !== "EEXIST" ||
+        ![
+          "src/fixtures/flow-atlas.ts",
+          "src/fixtures/flow-atlas-contract.ts",
+          "docs/flow-atlas-replay.md",
+        ].includes(name) ||
+        (await lstat(resolve(root, name))).isSymbolicLink() ||
+        (await readFile(resolve(root, name), "utf8")) !== content
+      )
+        throw error;
+    }
   }
 }
 export async function initializeRepository(

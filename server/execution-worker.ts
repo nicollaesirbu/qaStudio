@@ -13,11 +13,14 @@ import {
   plannerPrompt,
   executePlan,
 } from "./browser-executor";
-let controller: AbortController | undefined;
+import { browserSlots, claimBrowser } from "./work-queue";
+import { isolatedPrerequisite } from "./isolated-prerequisites";
+import { flowDev } from "./headless-target";
+const controllers = new Set<AbortController>();
 export function stopExecution() {
-  controller?.abort();
+  for (const current of controllers) current.abort();
 }
-export async function executionTick() {
+export async function executionTick(preflightOnly = false) {
   const c = await db.connect();
   let r: any;
   try {
@@ -26,21 +29,32 @@ export async function executionTick() {
     await c.query(
       "UPDATE browser_executions SET state='interrupted',verdict=CASE WHEN results @> '[{\"status\":\"Failed\"}]'::jsonb THEN 'Failed' ELSE 'Blocked' END,reason='Worker interrupted; no automatic retry.',updated_at=now() WHERE state IN ('running','planning') AND updated_at<now()-interval '30 seconds'",
     );
-    if (
-      (
+    if (preflightOnly) {
+      // An unavailable fixture requires no browser slot. Keep authorization,
+      // revision checks and the normal attempt history for every such case.
+      const pending = (
         await c.query(
-          "SELECT 1 FROM browser_executions WHERE state IN ('running','planning') LIMIT 1",
+          `SELECT id,snapshot->'steps'->0 AS first_step
+        FROM browser_executions
+        WHERE state='queued' AND project='FL' AND target=$1
+        AND snapshot @> '{"ownedOnly":true}'::jsonb AND snapshot ? 'chatMessage'
+        ORDER BY created_at,id LIMIT 500`,
+          [flowDev],
         )
-      ).rowCount
-    ) {
-      await c.query("COMMIT");
-      return false;
+      ).rows;
+      const candidate = pending.find(
+        (row) => row.first_step && isolatedPrerequisite(row.first_step),
+      );
+      if (candidate)
+        r = (
+          await c.query(
+            "SELECT * FROM browser_executions WHERE id=$1 AND state='queued' FOR UPDATE SKIP LOCKED",
+            [candidate.id],
+          )
+        ).rows[0];
+    } else {
+      r = (await c.query(claimBrowser, [browserSlots])).rows[0];
     }
-    r = (
-      await c.query(
-        "SELECT * FROM browser_executions WHERE state IN ('queued_plan','queued') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
-      )
-    ).rows[0];
     if (!r) {
       await c.query("COMMIT");
       return false;
@@ -57,7 +71,7 @@ export async function executionTick() {
     c.release();
   }
   const abort = new AbortController();
-  controller = abort;
+  controllers.add(abort);
   const allowed = async () =>
     (await jobAllowed(r, "execute")) &&
     !!(
@@ -87,11 +101,14 @@ export async function executionTick() {
   try {
     if (!(await allowed())) throw Error("Project authorization unavailable.");
     const [current] = await query(
-      "SELECT functional_hash,needs_clarification,revision FROM cases WHERE id=$1",
+      `SELECT c.functional_hash,c.needs_clarification,c.revision,s.revision AS source_revision
+           FROM cases c LEFT JOIN sources s ON (c.user_id,c.project,c.source_id)=(s.user_id,s.project,s.id) WHERE c.id=$1`,
       [r.case_id],
     );
     if (
       current?.functional_hash !== r.snapshot.functional_hash ||
+      (r.snapshot.ownedOnly &&
+        current?.source_revision !== r.snapshot.source_revision) ||
       (r.snapshot.chatMessage &&
         (current.needs_clarification ||
           current.revision !== r.snapshot.revision))
@@ -180,33 +197,70 @@ export async function executionTick() {
       const plan = live
         ? liveSteps(r.snapshot.steps)
         : validatePlan(r.plan, r.snapshot.steps, r.target);
-      const result = await executePlan({
-        id: r.id,
-        target: r.target,
-        plan,
-        live,
-        signal: abort.signal,
-        storageState,
-        onStep: async (results) => {
-          await query(
-            "UPDATE browser_executions SET results=$2,plan=$4,verdict=CASE WHEN state='cancelled' THEN $3 ELSE verdict END,updated_at=now() WHERE id=$1 AND state IN ('running','cancelled')",
-            [
-              r.id,
-              JSON.stringify(results),
-              results.some((s) => s.status === "Failed") ? "Failed" : "Blocked",
-              JSON.stringify(plan),
-            ],
-          );
-        },
-      });
+      if (r.snapshot.ownedOnly) {
+        const missing =
+          live && r.project === "FL" && r.target === flowDev
+            ? isolatedPrerequisite(r.snapshot.steps[0])
+            : "No isolated setup is available for this target. No browser actions were run.";
+        if (missing) plan.steps[0].blockedReason = missing;
+      }
+      if (
+        preflightOnly &&
+        (!r.snapshot.ownedOnly || !plan.steps[0].blockedReason)
+      )
+        throw Error("Case changed. Prepare a new execution.");
+      const result =
+        plan.steps[0].blockedReason && r.snapshot.ownedOnly
+          ? {
+              verdict: "Blocked",
+              results: plan.steps.map((step, i) => ({
+                step: step.step,
+                expected: step.expected,
+                status: "Blocked",
+                actual: i
+                  ? "A required earlier step did not pass."
+                  : step.blockedReason,
+                actions: [],
+                assertions: [],
+                evidence: [],
+                cleanup: "No writes",
+                finishedAt: new Date().toISOString(),
+              })),
+            }
+          : await executePlan({
+              id: r.id,
+              target: r.target,
+              plan,
+              live,
+              signal: abort.signal,
+              storageState,
+              onStep: async (results) => {
+                await query(
+                  "UPDATE browser_executions SET results=$2,plan=$4,verdict=CASE WHEN state='cancelled' THEN $3 ELSE verdict END,updated_at=now() WHERE id=$1 AND state IN ('running','cancelled')",
+                  [
+                    r.id,
+                    JSON.stringify(results),
+                    results.some((s) => s.status === "Failed")
+                      ? "Failed"
+                      : "Blocked",
+                    JSON.stringify(plan),
+                  ],
+                );
+              },
+            });
       if (!(await allowed()) || abort.signal.aborted)
         throw Error("Execution cancelled, timed out or access revoked.");
       const conn = await db.connect();
       try {
         await conn.query("BEGIN");
         const changed = await conn.query(
-          "UPDATE browser_executions SET state='completed',verdict=$2,results=$3,updated_at=now() WHERE id=$1 AND state='running' RETURNING id",
-          [r.id, result.verdict, JSON.stringify(result.results)],
+          "UPDATE browser_executions SET state='completed',verdict=$2,results=$3,plan=$4,updated_at=now() WHERE id=$1 AND state='running' RETURNING id",
+          [
+            r.id,
+            result.verdict,
+            JSON.stringify(result.results),
+            JSON.stringify(plan),
+          ],
         );
         if (changed.rowCount)
           await conn.query(
@@ -250,7 +304,7 @@ export async function executionTick() {
   } finally {
     clearInterval(pulse);
     clearTimeout(timeout);
-    controller = undefined;
+    controllers.delete(abort);
   }
   return true;
 }

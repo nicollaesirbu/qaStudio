@@ -11,6 +11,23 @@ import {
 import { join } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { childEnv } from "./codex";
+import { requireFlowReplay } from "./automation-replay-contract";
+
+// The workbook is a point-in-time view. The Automation agent must still
+// verify the current case, source revision and actual evidence files.
+function replayCandidate(r: any) {
+  if (r.state !== "completed" || r.verdict !== "Passed") return false;
+  try {
+    requireFlowReplay(r);
+    return r.results.every((s: any) =>
+      (s.replay.cleanup ? ["json"] : ["json", "png"]).every((ext) =>
+        s.evidence?.includes("step-" + s.step + "." + ext),
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
 
 type Cell = string | number | null;
 type Sheet = { name: string; widths: number[]; rows: Cell[][] };
@@ -174,7 +191,8 @@ export function executionTables(runs: any[], excluded: any[] = []) {
     ]);
     attempts.forEach((r, index) => {
       const first = r.results[0],
-        fixture = first?.fixtures;
+        fixture = first?.fixtures,
+        candidate = fixture && replayCandidate(r);
       r.snapshot.steps.forEach((source: any, i: number) => {
         const s = r.results.find((s: any) => s.step === i + 1);
         const ref = "/api/executions/" + r.id;
@@ -224,12 +242,18 @@ export function executionTables(runs: any[], excluded: any[] = []) {
             "No completed assertion",
           source.data,
           first?.cleanup ?? "Not recorded",
-          ready ? "Ready" : "Needs testability",
-          ready
-            ? "Verify replay in isolation"
-            : fixture
-              ? "Reproduce role setup and cleanup. Review the step evidence."
-              : "Check the missing or failed observations before replay.",
+          candidate
+            ? "Replay candidate"
+            : ready
+              ? "Ready"
+              : "Needs testability",
+          candidate
+            ? "Verify current source and evidence, then validate with new isolated fixtures."
+            : ready
+              ? "Verify replay in isolation"
+              : fixture
+                ? "Reproduce role setup and cleanup. Review the step evidence."
+                : "Check the missing or failed observations before replay.",
           ref + "/report",
           index + 1,
         ]);
@@ -263,6 +287,13 @@ export function executionTables(runs: any[], excluded: any[] = []) {
 }
 
 export async function workbook(tables: Sheet[]) {
+  return renderWorkbook("execution", tables);
+}
+
+export async function renderWorkbook(
+  kind: "execution" | "analysis",
+  input: unknown,
+) {
   const dir = await mkdtemp(join(tmpdir(), "qa-report-"));
   const runtime = join(
     homedir(),
@@ -270,8 +301,8 @@ export async function workbook(tables: Sheet[]) {
   );
   try {
     await symlink(join(runtime, "node_modules"), join(dir, "node_modules"));
-    await copyFile("scripts/execution-workbook.mjs", join(dir, "build.mjs"));
-    await writeFile(join(dir, "input.json"), JSON.stringify(tables), {
+    await copyFile(`scripts/${kind}-workbook.mjs`, join(dir, "build.mjs"));
+    await writeFile(join(dir, "input.json"), JSON.stringify(input), {
       mode: 0o600,
     });
     await promisify(execFile)(join(runtime, "bin/node"), ["build.mjs"], {

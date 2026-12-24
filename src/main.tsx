@@ -478,6 +478,7 @@ export function App({ team }: { team?: Team }) {
             drafts={storyDrafts.current}
             project={project}
             user={me.user.name}
+            userId={me.user.id}
             codex={codex.available}
             provider={provider}
             setProvider={setProvider}

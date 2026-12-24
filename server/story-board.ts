@@ -2,6 +2,30 @@ import { casesCsv } from "./test-analysis";
 import { z } from "zod";
 import { query } from "./db";
 
+// Choose the latest result before checking its source. Do not resurrect an
+// older pass or its mirrored attempt when a manual case needs to be rerun.
+// Attempts without a recorded browser execution retain their legacy fallback.
+const currentOutcomes = `
+    LEFT JOIN LATERAL (
+      SELECT id,state,verdict,environment,build,updated_at,created_at,
+          snapshot->>'source_revision' AS run_revision,
+          build IS NOT NULL AND build NOT IN ('','Not captured') AND
+          results @? '$[*].evidence[*] ? (@ like_regex "^step-[0-9]+[.]png$")' AS browser_evidence
+      FROM browser_executions
+      WHERE case_id=c.id AND user_id=s.user_id AND project=s.project
+        AND snapshot->>'functional_hash'=c.functional_hash
+        AND (state='completed' OR jsonb_array_length(results)>0)
+        AND verdict IN ('Passed','Failed','Blocked')
+      ORDER BY created_at DESC,id DESC LIMIT 1
+    ) latest ON true
+    LEFT JOIN LATERAL (SELECT latest.*) e
+      ON latest.run_revision IS NULL OR latest.run_revision=s.revision
+    LEFT JOIN LATERAL (
+      SELECT verdict,build,environment,created_at FROM attempts
+      WHERE case_id=c.id AND functional_hash=c.functional_hash
+      ORDER BY created_at DESC,id DESC LIMIT 1
+    ) a ON latest.id IS NULL`;
+
 // Keep the dashboard and agent context on the same definition of current coverage.
 // A retry, a second automation job or an older functional revision cannot inflate counts.
 export async function storyRows(user: string, project: string, story?: string) {
@@ -11,29 +35,25 @@ export async function storyRows(user: string, project: string, story?: string) {
       c.id AS case_id, c.title AS case_title, c.revision, c.needs_clarification,
       greatest(c.created_at, e.updated_at, a.created_at, j.updated_at) AS activity,
       coalesce(e.verdict,a.verdict) AS verdict, coalesce(e.build,a.build) AS build,
-      coalesce(e.environment,a.environment) AS environment, e.state AS execution_state,
+      coalesce(e.environment,a.environment) AS environment, e.state AS execution_state, e.id AS execution_id, e.browser_evidence,
+      pending.state AS pending_state, c.analysis_origin->>'revision' IS NOT NULL AND c.analysis_origin->>'revision' <> s.revision AS source_changed,
       j.automated, j.latest AS automation_state
     FROM sources s
     LEFT JOIN cases c ON (c.user_id,c.project,c.source_id)=(s.user_id,s.project,s.id)
+    ${currentOutcomes}
     LEFT JOIN LATERAL (
-      SELECT state,verdict,environment,build,updated_at,created_at
-      FROM browser_executions
+      SELECT state FROM browser_executions
       WHERE case_id=c.id AND user_id=s.user_id AND project=s.project
-        AND snapshot->>'functional_hash'=c.functional_hash
-        AND (state='completed' OR jsonb_array_length(results)>0)
-        AND verdict IN ('Passed','Failed','Blocked')
+        AND state IN ('queued','running','planning','queued_plan')
       ORDER BY created_at DESC,id DESC LIMIT 1
-    ) e ON true
-    LEFT JOIN LATERAL (
-      SELECT verdict,build,environment,created_at FROM attempts
-      WHERE case_id=c.id AND functional_hash=c.functional_hash
-      ORDER BY created_at DESC,id DESC LIMIT 1
-    ) a ON true
+    ) pending ON true
     LEFT JOIN LATERAL (
       SELECT bool_or(validation->>'status'='Passed' AND nullif(commit_sha,'') IS NOT NULL) AS automated,
         (array_agg(state ORDER BY created_at DESC,id DESC))[1] AS latest, max(updated_at) AS updated_at
       FROM automation_jobs WHERE case_id=c.id AND user_id=s.user_id AND project=s.project
         AND snapshot #>> '{execution,snapshot,functional_hash}'=c.functional_hash
+        AND (snapshot #>> '{execution,snapshot,source_revision}' IS NULL
+             OR snapshot #>> '{execution,snapshot,source_revision}'=s.revision)
     ) j ON true
     WHERE s.user_id=$1 AND s.project=$2 AND ($3::text IS NULL OR s.id=$3)
     ORDER BY s.id,c.created_at DESC,c.id
@@ -63,7 +83,10 @@ export async function storyRows(user: string, project: string, story?: string) {
       verdict: r.verdict,
       build: r.build,
       environment: r.environment,
-      executionState: r.execution_state,
+      executionState: r.pending_state || r.execution_state,
+      executionId: r.execution_id,
+      browserEvidence: !!r.browser_evidence,
+      sourceChanged: r.source_changed,
       automated: !!r.automated,
       automationState: r.automation_state,
     });
@@ -87,9 +110,8 @@ export function storyRoutes(
         .parse(req.params.story);
       const rows = await query(
         `SELECT c.*, coalesce(e.verdict,a.verdict) AS verdict, coalesce(e.build,a.build) AS build
-         FROM cases c
-         LEFT JOIN LATERAL (SELECT verdict,build FROM browser_executions WHERE case_id=c.id AND user_id=c.user_id AND project=c.project AND snapshot->>'functional_hash'=c.functional_hash AND (state='completed' OR jsonb_array_length(results)>0) AND verdict IN ('Passed','Failed','Blocked') ORDER BY created_at DESC,id DESC LIMIT 1) e ON true
-         LEFT JOIN LATERAL (SELECT verdict,build FROM attempts WHERE case_id=c.id AND functional_hash=c.functional_hash ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+         FROM cases c JOIN sources s ON (c.user_id,c.project,c.source_id)=(s.user_id,s.project,s.id)
+         ${currentOutcomes}
          WHERE c.user_id=$1 AND c.project=$2 AND c.source_id=$3 ORDER BY c.created_at,c.id`,
         [req.actor.id, req.params.project, story],
       );

@@ -1,0 +1,9 @@
+# Flow/Atlas managed replay
+
+Run these specs through QA Studio's Test Automation validation. They require its verified local host adapter; standalone `npm test` and the Regression Runner do not start it. Do not add credentials or bypass the adapter to run them independently.
+
+Each source step binds imported source action/data/expected result, the exact executable plan/assertions and ordered role-operation receipt. The fixture sends only their SHA-256 digest and step index. The host checks that digest against the verified Passed snapshot and executes only its trusted actions and assertions. It never accepts executable actions or expectations from the generated process.
+
+Every attempt provisions fresh owned fixtures and browser sessions, rebinds recorded project/issue/space/page identities to those fresh fixtures, checks captured application builds, and verifies cleanup in finally. Validation runs once independently and twice with parallel workers. Each attempt must finish all steps with verified cleanup.
+
+Review source and generated data in QA Studio before authorizing validation. Validation artifacts and ownership receipts remain private in QA Studio. A Passed selection establishes that case's replay only; it does not establish the full story or full product regression. Existing legacy flow-atlas.ts specs remain supported through their original index-only protocol.

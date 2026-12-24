@@ -19,6 +19,8 @@ export function Automation({ project }: { project: string }) {
     [isolated, setIsolated] = useState(false),
     [publication, setPublication] = useState(false);
   const current = jobs.find((r) => r.id === selected);
+  const flowReplay =
+    current?.manifest?.provenance?.adapter === "flow-atlas-host-v1";
   const refresh = async () => {
     const [j, e] = await Promise.all([
       api("/projects/" + project + "/automations"),
@@ -268,8 +270,10 @@ export function Automation({ project }: { project: string }) {
               <h4>Generated files and business coverage</h4>
               <p>
                 Review test data and assertions against the executor case before
-                validating. The fixture creates fresh browser contexts; shared
-                server-side writes need an additional isolation/cleanup adapter.
+                validating.{" "}
+                {flowReplay
+                  ? "The Flow/Atlas adapter replays ordered role operations with fresh owned resources and verifies cleanup for every attempt. It requires this QA Studio host and the original tested build."
+                  : "The fixture creates fresh browser contexts; shared server-side writes need an additional isolation/cleanup adapter."}
               </p>
               {Object.entries(current.files).map(([name, content]) => (
                 <details key={name}>
@@ -279,7 +283,10 @@ export function Automation({ project }: { project: string }) {
               ))}
             </>
           )}
-          {current.state === "ready" && (
+          {(["ready", "validated"].includes(current.state) ||
+            (["committed", "blocked"].includes(current.state) &&
+              current.commit_sha &&
+              !current.branch_url)) && (
             <div className="case-form">
               <label className="approval">
                 <input
@@ -296,8 +303,9 @@ export function Automation({ project }: { project: string }) {
                   checked={isolated}
                   onChange={(e) => setIsolated(e.target.checked)}
                 />{" "}
-                The selected environment and data permit isolated repeated tests
-                without shared writes requiring cleanup.
+                {flowReplay
+                  ? "I authorize fresh isolated Flow/Atlas fixtures and verified cleanup for repeated validation."
+                  : "The selected environment and data permit isolated repeated tests without shared writes requiring cleanup."}
               </label>
               <button
                 disabled={busy || !reviewed || !isolated}
@@ -310,20 +318,68 @@ export function Automation({ project }: { project: string }) {
                   })
                 }
               >
-                Validate generated tests
+                {current.validation
+                  ? "Revalidate generated tests"
+                  : "Validate generated tests"}
               </button>
             </div>
           )}
           {current.validation && (
             <div>
-              <h4>Validation</h4>
+              <h4>Validation · {current.validation.status}</h4>
               {current.validation.checks.map((c: any) => (
                 <p key={c.name}>
                   {c.name}: {c.passed} Passed / {c.failed} Failed / {c.skipped}{" "}
                   Skipped
+                  {c.ownership &&
+                    ` · ${c.ownership.attempts} isolated attempts · Cleanup: ${c.ownership.cleanup}`}
                 </p>
               ))}
             </div>
+          )}
+          {!!current.validation?.history?.length && (
+            <details>
+              <summary>
+                Previous validation results ({current.validation.history.length}
+                )
+              </summary>
+              {current.validation.history.map((run: any, i: number) => (
+                <div key={run.runId || "legacy-" + i}>
+                  <p>
+                    {run.status} ·{" "}
+                    {run.validatedAt || run.reviewedAt || "Earlier validation"}
+                    {run.commitSha ? " · Commit " + run.commitSha : ""}
+                  </p>
+                  {(run.checks ?? []).map((check: any) => (
+                    <p key={check.name}>
+                      {check.name}: {check.passed} Passed / {check.failed}{" "}
+                      Failed
+                      {check.ownership
+                        ? " · Cleanup: " + check.ownership.cleanup
+                        : ""}
+                    </p>
+                  ))}
+                  {["independent", "repeat-parallel"].map((phase) => (
+                    <a
+                      key={phase}
+                      href={
+                        "/api/automations/" +
+                        current.id +
+                        "/validation/" +
+                        phase +
+                        (run.runId
+                          ? "?run=" + encodeURIComponent(run.runId)
+                          : "?legacy=true")
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {phase} historical report{" "}
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </details>
           )}
           {["validated", "committed", "pushed", "blocked"].includes(
             current.state,

@@ -1,3 +1,4 @@
+import { providerCapacity } from "./provider-capacity";
 import type { CodexAnswer } from "./codex";
 import { personalCall } from "./team-link";
 import { appVersion } from "../version";
@@ -171,6 +172,7 @@ export async function readSettings() {
   );
   return row ? settingsSchema.parse(row.config) : defaults();
 }
+const requestSlot = providerCapacity(3);
 export async function runConfigured(
   userId: string,
   prompt: string,
@@ -185,32 +187,34 @@ export async function runConfigured(
       { kind: "answer", prompt, images, provider },
       signal,
     );
-  const status = await codexStatus("owner");
-  if (!status.available) throw Error(status.reason);
-  const choice = resolveSelection(
-    await readSettings(),
-    agent,
-    await listModels(),
-  );
-  if (signal.aborted) throw Error("Codex request cancelled.");
-  const [record] = await query(
-    "INSERT INTO ai_invocations(agent,model,effort) VALUES($1,$2,$3) RETURNING id",
-    [agent, choice.model, choice.effort],
-  );
-  try {
-    const answer = await runCodex(prompt, signal, undefined, images, choice);
-    await query(
-      "UPDATE ai_invocations SET state='completed',finished_at=now() WHERE id=$1",
-      [record.id],
+  return requestSlot(signal, async () => {
+    const status = await codexStatus("owner");
+    if (!status.available) throw Error(status.reason);
+    const choice = resolveSelection(
+      await readSettings(),
+      agent,
+      await listModels(),
     );
-    return { ...answer, configuration: choice };
-  } catch (error) {
-    await query(
-      "UPDATE ai_invocations SET state='failed',finished_at=now() WHERE id=$1",
-      [record.id],
+    if (signal.aborted) throw Error("Codex request cancelled.");
+    const [record] = await query(
+      "INSERT INTO ai_invocations(agent,model,effort) VALUES($1,$2,$3) RETURNING id",
+      [agent, choice.model, choice.effort],
     );
-    throw error;
-  }
+    try {
+      const answer = await runCodex(prompt, signal, undefined, images, choice);
+      await query(
+        "UPDATE ai_invocations SET state='completed',finished_at=now() WHERE id=$1",
+        [record.id],
+      );
+      return { ...answer, configuration: choice };
+    } catch (error) {
+      await query(
+        "UPDATE ai_invocations SET state='failed',finished_at=now() WHERE id=$1",
+        [record.id],
+      );
+      throw error;
+    }
+  });
 }
 export function aiSettingsRoutes(app: FastifyInstance) {
   const owner = (req: any) => {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Page } from "playwright";
 import { flowDev, qaAccounts } from "./headless-target";
 
@@ -16,6 +17,7 @@ type Space = {
   id: string;
   name: string;
   key: string;
+  secondRole?: "viewer" | "editor";
   pages: {
     id: string;
     title: string;
@@ -115,18 +117,24 @@ export async function signInAtlas(flow: Page, role: Role) {
         }),
       { email, origin: atlasOrigin },
     );
-    return { page, api: new AtlasApi(user.uid, user.token) };
+    return { page, api: new AtlasApi(user.uid, user.token, email) };
   } finally {
     context.off("dialog", dialog);
   }
 }
 export class AtlasApi {
   #token: string;
+  #login?: string;
   constructor(
     readonly uid: string,
     token: string,
+    login?: string,
   ) {
     this.#token = token;
+    this.#login = login?.toLowerCase();
+  }
+  matchesAuthor(displayed: string) {
+    return !!this.#login && this.#login === displayed.trim().toLowerCase();
   }
   private async request(url: string, body?: unknown, method = "POST") {
     const res = await fetch(url, {
@@ -167,9 +175,35 @@ export class AtlasApi {
       f?.name?.stringValue !== space.name
     )
       throw Error("Atlas ownership mismatch");
+    return f;
   }
-  async relationships(spaceId: string, pageId: string) {
-    const fields = { spaceId, pageId };
+  async pageIds(spaceId: string) {
+    const result = await this.request(root + ":runQuery", {
+      structuredQuery: {
+        from: [{ collectionId: "pages" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "spaceId" },
+            op: "EQUAL",
+            value: encodeField(spaceId),
+          },
+        },
+        limit: 2,
+      },
+    });
+    if (
+      result.status !== 200 ||
+      !Array.isArray(result.data) ||
+      result.data.some((r) => r.error || (!r.document?.name && !r.readTime))
+    )
+      throw Error("Cannot verify the empty space");
+    return result.data.filter((r) => r.document).map((r) => r.document.name);
+  }
+  private async taskPagePairs(
+    spaceId: string,
+    match: { pageId: string } | { issueKey: string },
+  ) {
+    const fields = { spaceId, ...match };
     const filters = Object.entries(fields).map(([fieldPath, value]) => ({
       fieldFilter: {
         field: { fieldPath },
@@ -186,15 +220,38 @@ export class AtlasApi {
     if (
       r.status !== 200 ||
       !Array.isArray(r.data) ||
-      r.data.some((row) => row.error)
+      r.data.some((row) => row.error || (!row.document && !row.readTime))
     )
       throw Error("Unable to verify page links");
     return r.data
       .filter((row) => row.document)
-      .map((row) => ({
-        key: row.document.fields.issueKey.stringValue,
-        source: row.document.fields.source.stringValue,
-      }));
+      .map((row) => {
+        const f = row.document.fields;
+        if (
+          Object.entries(fields).some(
+            ([field, value]) => f[field]?.stringValue !== value,
+          ) ||
+          !f.pageId?.stringValue ||
+          !f.issueKey?.stringValue ||
+          !f.source?.stringValue
+        )
+          throw Error("The relationship is outside the verified query");
+        return {
+          pageId: f.pageId.stringValue as string,
+          key: f.issueKey.stringValue as string,
+          source: f.source.stringValue as string,
+        };
+      });
+  }
+  async relationships(spaceId: string, pageId: string) {
+    return (await this.taskPagePairs(spaceId, { pageId })).map(
+      ({ key, source }) => ({ key, source }),
+    );
+  }
+  async pagesForTask(spaceId: string, issueKey: string) {
+    return (await this.taskPagePairs(spaceId, { issueKey })).map(
+      ({ pageId, source }) => ({ pageId, source }),
+    );
   }
   async memberSpaces() {
     const r = await this.request(root + ":runQuery", {
@@ -232,6 +289,38 @@ export class AtlasApi {
   }
 }
 
+// Check the authoritative readback before creating any pages or using the
+// space. Deletion keeps its independent key/name/creator ownership check so
+// even a rejected provision can be cleaned up.
+function membershipProblem(fields: Fields, roles: Record<string, string>) {
+  const ids = Object.keys(roles);
+  const members = fields.memberIds?.arrayValue?.values;
+  if (
+    !Array.isArray(members) ||
+    members.length !== ids.length ||
+    !ids.every((id) =>
+      members.some((value) => isDeepStrictEqual(value, encodeField(id))),
+    ) ||
+    !isDeepStrictEqual(fields.memberIds, { arrayValue: { values: members } })
+  )
+    return "memberIds do not match the exact QA identities";
+  if (!isDeepStrictEqual(fields.roles, encodeField(roles)))
+    return "roles do not match the exact QA identities and permissions";
+  // Empty Firestore maps and arrays may omit their fields/values keys.
+  for (const [field, value] of Object.entries(fields)) {
+    if (!/watch|subscrib|follower/i.test(field)) continue;
+    if (
+      ![
+        encodeField([]),
+        encodeField({}),
+        { arrayValue: {} },
+        { mapValue: {} },
+      ].some((empty) => isDeepStrictEqual(value, empty))
+    )
+      return "a nonempty or unrecognized watcher field is present";
+  }
+}
+
 export class AtlasFixtures {
   readonly spaces: Space[] = [];
   stage = "Verify Atlas sessions";
@@ -239,13 +328,20 @@ export class AtlasFixtures {
     private editor: AtlasApi,
     private reader: AtlasApi,
     private save: () => Promise<void>,
+    private checks: string[] = [],
   ) {}
-  async prepare(pages: WikiPage[], signal: AbortSignal) {
+  async prepare(
+    pages: WikiPage[],
+    signal: AbortSignal,
+    options: { emptySpace?: boolean; secondEditor?: boolean } = {},
+  ) {
     if (this.editor.uid === this.reader.uid)
       throw Error("Duplicate identities");
+    if (options.emptySpace && pages.length)
+      throw Error("An empty space cannot have pre-seeded pages");
     for (const restricted of [false, true]) {
       const selected = pages.filter((p) => p.restricted === restricted);
-      if (!selected.length) continue;
+      if (!selected.length && (restricted || !options.emptySpace)) continue;
       signal.throwIfAborted();
       this.stage = "Prepare isolated Atlas space";
       const id = randomUUID(),
@@ -256,19 +352,48 @@ export class AtlasFixtures {
       await this.save();
       const uid = this.editor.uid,
         roles: Record<string, string> = { [uid]: "admin" };
-      if (!restricted) roles[this.reader.uid] = "viewer";
+      if (!restricted) {
+        space.secondRole = options.secondEditor ? "editor" : "viewer";
+        roles[this.reader.uid] = space.secondRole;
+      }
       await this.editor.create("spaces", id, {
         key,
         name,
         description: "QA Studio temporary space",
         memberIds: Object.keys(roles),
-        roles,
+        roles: { ...roles },
         archived: false,
         createdBy: uid,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
-      await this.editor.verifySpace(space);
+      this.stage =
+        "Verify Atlas ownership, exact QA membership, roles and watcher fields";
+      const fields = await this.editor.verifySpace(space);
+      const problem = membershipProblem(fields, roles);
+      if (problem) {
+        this.checks.push(
+          "Atlas membership verification failed for " +
+            key +
+            ". " +
+            problem +
+            ".",
+        );
+        await this.save();
+        throw Error("Atlas isolation check failed: " + problem);
+      }
+      this.checks.push(
+        "QA-only membership verified for Atlas space " +
+          key +
+          ". Exact memberIds and roles match " +
+          (restricted
+            ? "the admin alone"
+            : "the admin and " + space.secondRole) +
+          ". No populated watcher fields on the space record.",
+      );
+      await this.save();
+      if (options.emptySpace && (await this.editor.pageIds(id)).length)
+        throw Error("The space already contains pages");
       const parents = new Map<string, string>();
       const create = async (
         title: string,
@@ -324,6 +449,36 @@ export class AtlasFixtures {
       }
     }
   }
+  async registerCreatedPage(id: string, title: string) {
+    const space = this.spaces[0];
+    if (
+      !space?.secondRole ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+      this.spaces.some((s) =>
+        s.pages.some((p) => p.id === id || p.title === title),
+      )
+    )
+      throw Error("Unknown or duplicate page");
+    await this.editor.verifySpace(space);
+    const { status, data } = await this.editor.read("pages", id);
+    const f = data.fields;
+    if (
+      status !== 200 ||
+      f?.spaceId?.stringValue !== space.id ||
+      f?.title?.stringValue !== title ||
+      f?.createdBy?.stringValue !== this.editor.uid ||
+      f?.archived?.booleanValue !== false
+    )
+      throw Error("New page does not belong to the test space");
+    space.pages.push({ id, title, section: "", restricted: false });
+    await this.save();
+    await this.verifyAccess(id);
+  }
+  matchesAuthor(role: Role, displayed: string) {
+    return (role === "reader" ? this.reader : this.editor).matchesAuthor(
+      displayed,
+    );
+  }
   async verifyAccess(id: string) {
     const space = this.spaces.find((s) => s.pages.some((p) => p.id === id));
     const page = space?.pages.find((p) => p.id === id);
@@ -342,12 +497,32 @@ export class AtlasFixtures {
     page.access = { editor: editor.status, reader: reader.status };
     return page.access;
   }
+  async publishedVersion(id: string) {
+    const space = this.spaces.find((s) => s.pages.some((p) => p.id === id));
+    if (!space) throw Error("Unknown page");
+    const page = await this.editor.read("pages", id);
+    const n = Number(page.data.fields?.bodyVersion?.integerValue);
+    if (
+      page.status !== 200 ||
+      page.data.fields?.spaceId?.stringValue !== space.id ||
+      !Number.isSafeInteger(n) ||
+      n < 0
+    )
+      throw Error("Published revision unavailable");
+    return n;
+  }
   async links(id: string) {
     const space = this.spaces.find((s) => s.pages.some((p) => p.id === id));
     if (!space) throw Error("Unknown page");
     const links = await this.editor.relationships(space.id, id);
     space.pages.find((p) => p.id === id)!.links = links;
     return links;
+  }
+  async pagesForTask(id: string, key: string) {
+    const space = this.spaces.find((s) => s.pages.some((p) => p.id === id));
+    if (!space || !/^[A-Z][A-Z0-9]+-[0-9]+$/.test(key))
+      throw Error("Unknown task or space");
+    return this.editor.pagesForTask(space.id, key);
   }
   async cleanup() {
     let saved = true;

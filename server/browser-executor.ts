@@ -1,4 +1,17 @@
 import {
+  taskTableSetup,
+  taskTableTurn,
+  TaskRowsMismatch,
+} from "./wiki-task-table";
+import { markerRecipe, markerTurn } from "./wiki-markers";
+import { syncSetup, syncTurn } from "./wiki-sync";
+import {
+  referenceSetup,
+  referenceTurn,
+  TaskChipMismatch,
+} from "./wiki-references";
+import { starterAction, inspectStarter } from "./wiki-starter";
+import {
   maskSelector,
   repairHeading,
   BeforeAction,
@@ -32,6 +45,8 @@ import { verdict } from "./domain";
 import { atlasOrigin } from "./atlas-fixtures";
 import { flowDev } from "./headless-target";
 import { childEnv } from "./codex";
+import { explicitWikiRecipe, wikiInstruction } from "./wiki-decisions";
+import { CommentPlacementMismatch } from "./wiki-page-comments";
 export const evidenceRoot = () => resolve(".local/evidence");
 export function locate(page: Page, l: any) {
   if (l.by === "role")
@@ -313,6 +328,7 @@ export async function executePlan(opts: {
         actions: [],
         assertions: [],
         evidence: [],
+        ...(world ? { replay: { version: 1, events: [] } } : {}),
       };
       if (opts.signal.aborted)
         result.actual = "Execution cancelled or access revoked.";
@@ -329,6 +345,7 @@ export async function executePlan(opts: {
       ) {
         try {
           await world.cleanup();
+          result.replay.cleanup = true;
           result.assertions.push({
             type: "ownedResourcesAbsent",
             observed: world.inventory,
@@ -338,7 +355,11 @@ export async function executePlan(opts: {
           await writeFile(
             resolve(dir, file),
             JSON.stringify(
-              { step: s.step, inventory: world.inventory },
+              {
+                step: s.step,
+                inventory: world.inventory,
+                replay: result.replay,
+              },
               null,
               2,
             ),
@@ -434,6 +455,8 @@ export async function executePlan(opts: {
               }
               if (a.type === "check") await l.setChecked(a.checked);
             }
+            if (world)
+              result.replay.events.push({ kind: "action", index, action: a });
             if (opts.live) s.actions.push(a);
             result.actions.push({
               type: a.type,
@@ -451,11 +474,20 @@ export async function executePlan(opts: {
             result.operations = [];
             if (world && s.step === 1) {
               try {
-                const recipe = validateRecipe(
-                  await ask(setupPrompt(source)),
-                  source,
-                );
+                const recipe =
+                  explicitWikiRecipe(source) ??
+                  validateRecipe(
+                    JSON.stringify(
+                      taskTableSetup(source) ??
+                        markerRecipe(source) ??
+                        referenceSetup(source) ??
+                        syncSetup(source),
+                    ) ?? (await ask(setupPrompt(source))),
+                    source,
+                  );
+                result.replay.recipe = recipe;
                 await world.setup(recipe);
+                active = page = world.lastPage ?? page;
                 result.diagnostics.push(...world.proof);
               } catch {
                 s.blockedReason =
@@ -468,6 +500,23 @@ export async function executePlan(opts: {
               }
             }
             if (world && s.step > 1) {
+              if (
+                results[0]?.replay?.recipe?.starterProject &&
+                starterAction(source)
+              ) {
+                s.blockedReason =
+                  "Could not verify the owned starter controls in Atlas.";
+                const missing = await inspectStarter(
+                  page,
+                  world.inventory.atlas[0],
+                  result.diagnostics,
+                );
+                if (missing) {
+                  result.diagnostics.push(missing);
+                  s.blockedReason = missing;
+                  throw Error("Starter command unavailable");
+                }
+              }
               const before = world.proof.length;
               s.blockedReason =
                 "Could not verify the task view and editor controls.";
@@ -519,18 +568,52 @@ export async function executePlan(opts: {
                 operations: result.operations,
                 diagnostics: result.diagnostics,
               };
-              const prompt = livePrompt(
-                snapshot.title,
-                snapshot.steps,
-                s,
-                path,
-                await domSnapshot(page),
-                observations,
-              );
-              const text = await visualTurn(page, dir, (images) => {
-                result.visualTurns = (result.visualTurns || 0) + images.length;
-                return ask(prompt, images);
-              });
+              const known =
+                world?.ready && !recoveries && world.inventory.atlas[0]
+                  ? (taskTableTurn(
+                      snapshot.steps,
+                      s.step - 1,
+                      result.replay.events,
+                    ) ??
+                    markerTurn(
+                      snapshot.steps,
+                      s.step - 1,
+                      result.replay.events,
+                    ) ??
+                    referenceTurn(
+                      snapshot.steps,
+                      s.step - 1,
+                      result.replay.events,
+                    ) ??
+                    syncTurn(
+                      snapshot.steps,
+                      s.step - 1,
+                      result.replay.events,
+                    ) ??
+                    wikiInstruction(
+                      snapshot.steps,
+                      s.step - 1,
+                      world.inventory.atlas[0].name,
+                      result.replay.events,
+                    ))
+                  : undefined;
+              const prompt = known
+                ? ""
+                : livePrompt(
+                    snapshot.title,
+                    snapshot.steps,
+                    s,
+                    path,
+                    await domSnapshot(page),
+                    observations,
+                  );
+              const text = known
+                ? JSON.stringify(known)
+                : await visualTurn(page, dir, (images) => {
+                    result.visualTurns =
+                      (result.visualTurns || 0) + images.length;
+                    return ask(prompt, images);
+                  });
               s.blockedReason =
                 "The agent could not produce a valid browser instruction.";
               let next;
@@ -596,9 +679,15 @@ export async function executePlan(opts: {
                 }
                 s.blockedReason =
                   "The proposed actions and checks could not be verified against the saved step.";
-                const review = await ask(reviewPrompt(source, s, observations));
-                if (!covered(review)) {
-                  const gap = reviewGap(review);
+                const review = known
+                  ? undefined
+                  : await ask(reviewPrompt(source, s, observations));
+                if (known)
+                  result.diagnostics.push(
+                    "Matched all saved outcomes to source-bound Wiki operations and browser assertions.",
+                  );
+                else if (review === undefined || !covered(review)) {
+                  const gap = reviewGap(review ?? "");
                   result.diagnostics.push("Coverage review: " + gap);
                   s.blockedReason += " " + gap;
                   if (world && ++recoveries <= 2) {
@@ -636,17 +725,37 @@ export async function executePlan(opts: {
                 try {
                   page = await world.open(op, source);
                 } catch (error) {
+                  if (
+                    error instanceof TaskChipMismatch ||
+                    error instanceof TaskRowsMismatch ||
+                    error instanceof CommentPlacementMismatch
+                  ) {
+                    phase = "assertion";
+                    s.blockedReason = "";
+                    result.assertions.push({
+                      type:
+                        error instanceof CommentPlacementMismatch
+                          ? "commentPlacement"
+                          : error instanceof TaskRowsMismatch
+                            ? "taskRows"
+                            : "taskChipDetails",
+                      status: "Failed",
+                      observed: error.observed,
+                    });
+                    result.diagnostics.push(error.message);
+                  }
                   if (error instanceof FixtureBlock)
                     s.blockedReason = error.message;
                   page = world.lastPage ?? page;
                   result.diagnostics.push(
                     ...world.proof.slice(before),
-                    s.blockedReason,
+                    ...(s.blockedReason ? [s.blockedReason] : []),
                   );
                   throw error;
                 }
                 active = page;
                 result.operations.push(op);
+                result.replay.events.push({ kind: "open", operation: op });
                 result.diagnostics.push(...world.proof.slice(before));
                 s.blockedReason = "";
                 continue;
@@ -813,6 +922,7 @@ export async function executePlan(opts: {
                 dom: await domSnapshot(page),
                 diagnostics: result.diagnostics,
                 operations: result.operations,
+                replay: result.replay,
                 scripts: result.scripts,
                 actions: result.actions,
                 assertions: result.assertions,
