@@ -22,34 +22,84 @@ if (process.argv.includes("exec")) {
       return;
     }
     if (input.startsWith("QA Studio live browser turn.")) {
-      const { current, completed, dom } = JSON.parse(
+      const { current, completed, dom, context } = JSON.parse(
         input.split("Observation JSON:\n")[1],
       );
       const button = dom.find(
         (el) => el.tag === "button" && el.text === current.action,
       );
+      const click = (name) => ({
+        type: "click",
+        locator: { by: "role", value: "button", name },
+      });
       const decision =
-        current.action === "Invalid"
-          ? { verdict: "Passed" }
-          : button && !completed.length
+        current.action === "Recover search" && process.argv.includes("--image")
+          ? !completed.length
             ? {
-                action: {
-                  type: "click",
-                  locator: { by: "role", value: "button", name: button.text },
-                },
+                script: [
+                  {
+                    type: "fill",
+                    locator: { by: "label", value: "Search work items" },
+                    value: "T-OPEN",
+                  },
+                  click("Open"),
+                ],
               }
-            : completed.length && dom.some((el) => el.testId === "result")
+            : completed.length === 2
+              ? context.diagnostics.some((d) => d.includes("dialog blocks"))
+                ? { action: click("Confirm") }
+                : { action: click("Background") }
+              : !context.diagnostics.some((d) =>
+                    d.includes("Ambiguous assertion locator"),
+                  )
+                ? {
+                    expected: current.expected,
+                    assertions: [
+                      {
+                        type: "visible",
+                        locator: { by: "text", value: current.expected },
+                      },
+                    ],
+                  }
+                : {
+                    expected: current.expected,
+                    assertions: [
+                      {
+                        type: "visible",
+                        locator: {
+                          by: "role",
+                          value: "heading",
+                          name: "Search result",
+                        },
+                      },
+                      {
+                        type: "text",
+                        locator: { by: "testId", value: "result" },
+                        value: current.expected,
+                      },
+                    ],
+                  }
+          : current.action === "Invalid"
+            ? { verdict: "Passed" }
+            : button && !completed.length
               ? {
-                  expected: current.expected,
-                  assertions: [
-                    {
-                      type: "text",
-                      locator: { by: "testId", value: "result" },
-                      value: current.expected,
-                    },
-                  ],
+                  action: {
+                    type: "click",
+                    locator: { by: "role", value: "button", name: button.text },
+                  },
                 }
-              : { blocked: "precondition" };
+              : completed.length && dom.some((el) => el.testId === "result")
+                ? {
+                    expected: current.expected,
+                    assertions: [
+                      {
+                        type: "text",
+                        locator: { by: "testId", value: "result" },
+                        value: current.expected,
+                      },
+                    ],
+                  }
+                : { blocked: "precondition" };
       console.log(
         JSON.stringify({
           type: "item.completed",

@@ -1,3 +1,20 @@
+import {
+  maskSelector,
+  repairHeading,
+  BeforeAction,
+  runScript,
+  preflight,
+  visualTurn,
+} from "./browser-script";
+import {
+  ExecutorWorld,
+  permittedOperation,
+  FixtureBlock,
+  setupRequested,
+  ownedCleanupRequested,
+  setupPrompt,
+  validateRecipe,
+} from "./executor-world";
 import { chromium, type Page } from "playwright";
 import { expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -6,25 +23,31 @@ import { type Plan, sameOrigin } from "./execution-plan";
 import {
   covered,
   reviewPrompt,
+  reviewGap,
   parseDecision,
   reasons,
   livePrompt,
 } from "./live-browser";
 import { verdict } from "./domain";
+import { atlasOrigin } from "./atlas-fixtures";
+import { flowDev } from "./headless-target";
 import { childEnv } from "./codex";
 export const evidenceRoot = () => resolve(".local/evidence");
 export function locate(page: Page, l: any) {
   if (l.by === "role")
     return page.getByRole(l.value, { name: l.name, exact: true });
   if (l.by === "label") return page.getByLabel(l.value, { exact: true });
-  if (l.by === "text") return page.getByText(l.value, { exact: true });
+  if (l.by === "text")
+    return (
+      l.scope === "issue-panel" ? page.getByTestId("issue-panel") : page
+    ).getByText(l.value, { exact: true });
   if (l.by === "testId") return page.getByTestId(l.value);
   return page.locator(l.value);
 }
 export async function openBrowser(
   target: string,
   signal: AbortSignal,
-  options: { storageState?: string; login?: boolean } = {},
+  options: { storageState?: string; login?: boolean; atlas?: boolean } = {},
 ) {
   const browser = await chromium.launch({
     channel: process.env.EXECUTOR_BROWSER_CHANNEL || "chrome",
@@ -46,6 +69,7 @@ export async function openBrowser(
       acceptDownloads: false,
       storageState: options.storageState,
     });
+    const atlas = options.atlas && target === flowDev;
     context.setDefaultTimeout(7000);
     context.setDefaultNavigationTimeout(20000);
     // App pages may load their normal APIs/assets. Main-frame navigation is confined to the reviewed origin.
@@ -53,7 +77,9 @@ export async function openBrowser(
       const req = route.request();
       if (req.isNavigationRequest() && !options.login) {
         try {
-          sameOrigin(req.url(), target);
+          if (atlas && new URL(req.url()).origin === atlasOrigin)
+            sameOrigin(req.url(), atlasOrigin);
+          else sameOrigin(req.url(), target);
         } catch {
           return route.abort();
         }
@@ -64,8 +90,9 @@ export async function openBrowser(
       return route.continue();
     });
     context.on("page", (p) => {
-      p.on("dialog", (d) => void d.dismiss());
-      if (!options.login && context.pages().length > 1) void p.close();
+      if (!atlas) p.on("dialog", (d) => void d.dismiss());
+      if (!options.login && context.pages().length > (atlas ? 2 : 1))
+        void p.close();
     });
     const page = await context.newPage();
     return {
@@ -95,6 +122,19 @@ export async function domSnapshot(page: Page) {
           el.getClientRects().length &&
           !el.closest(
             '[hidden],[aria-hidden="true"],[data-qa-sensitive],input[type=password]',
+          ),
+      )
+      .sort(
+        (a, b) =>
+          Number(
+            !!b.closest(
+              "[role=dialog],dialog,[role=menu],[role=listbox],[data-testid=issue-panel],[data-testid=atlas-pages]",
+            ),
+          ) -
+          Number(
+            !!a.closest(
+              "[role=dialog],dialog,[role=menu],[role=listbox],[data-testid=issue-panel],[data-testid=atlas-pages]",
+            ),
           ),
       )
       .slice(0, 300)
@@ -201,18 +241,25 @@ export async function executePlan(opts: {
       steps: { action: string; data: string; expected: string }[];
     };
     prepare?: (page: Page) => Promise<void>;
-    ask: (prompt: string) => Promise<string>;
+    project?: string;
+    ask: (prompt: string, images?: string[]) => Promise<string>;
   };
   onStep: (results: any[]) => Promise<void>;
 }) {
   const results: any[] = [];
   let session: Awaited<ReturnType<typeof openBrowser>> | undefined;
   let setupError = "";
+  let world: ExecutorWorld | undefined, active: Page | undefined;
+  const useFixtures =
+    opts.live?.project === "FL" &&
+    opts.target === flowDev &&
+    setupRequested(opts.live.snapshot.steps[0]);
   const dir = resolve(evidenceRoot(), opts.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   try {
     session = await openBrowser(opts.target, opts.signal, {
       storageState: opts.storageState,
+      atlas: useFixtures,
     });
     const response = await session.page.goto(opts.target, {
       waitUntil: "domcontentloaded",
@@ -222,6 +269,8 @@ export async function executePlan(opts: {
       await session.page.locator("body").waitFor({ state: "visible" });
       try {
         await opts.live.prepare?.(session.page);
+        if (useFixtures)
+          world = new ExecutorWorld(session, dir, opts.signal, openBrowser);
       } catch {
         setupError =
           "Target sign-in or session unavailable. No test actions were performed.";
@@ -252,99 +301,109 @@ export async function executePlan(opts: {
       else if (s.blockedReason) result.actual = s.blockedReason;
       else if (s.dependsOn.some((n) => results[n - 1]?.status !== "Passed"))
         result.actual = "A required earlier step did not pass.";
-      else {
-        const page = session!.page;
+      else if (
+        world &&
+        opts.live &&
+        world.ready &&
+        s.step === opts.plan.steps.length &&
+        ownedCleanupRequested(opts.live.snapshot.steps[s.step - 1])
+      ) {
+        try {
+          await world.cleanup();
+          result.assertions.push({
+            type: "ownedResourcesAbsent",
+            observed: world.inventory,
+            status: "Passed",
+          });
+          const file = "step-" + s.step + ".json";
+          await writeFile(
+            resolve(dir, file),
+            JSON.stringify(
+              { step: s.step, inventory: world.inventory },
+              null,
+              2,
+            ),
+            { mode: 0o600 },
+          );
+          result.evidence = [file];
+          result.status = "Passed";
+          result.actual =
+            "Verified removal of the isolated project, tasks and owned spaces.";
+        } catch {
+          result.actual =
+            "Cleanup or its evidence could not be verified. Inspect the inventory.";
+        }
+      } else {
+        let page: Page = active ?? session!.page;
+        if (opts.live && s.step === 1)
+          result.browser = {
+            name: process.env.EXECUTOR_BROWSER_CHANNEL || "chrome",
+            version: session!.context.browser()?.version(),
+            viewport: "1440 × 1000",
+          };
         // Codex sees option labels. Preserve the actual option value for replay
         // only after the model has finished working with this step.
         const selections = new Map<number, string>();
         let phase = "action";
         try {
-          for (let index = 0; ; index++) {
-            if (opts.live) {
-              const { snapshot, ask } = opts.live;
-              const path = new URL(sameOrigin(page.url(), opts.target))
-                .pathname;
-              s.blockedReason =
-                "Browser decision unavailable. Check Codex connection and case revision.";
-              const text = await ask(
-                livePrompt(
-                  snapshot.title,
-                  snapshot.steps,
-                  s,
-                  path,
-                  await domSnapshot(page),
-                ),
+          const perform = async (
+            a: Plan["steps"][number]["actions"][number],
+          ) => {
+            opts.signal.throwIfAborted();
+            if (world && !world.owns(page)) throw Error("Restricted control");
+            const index = result.actions.length;
+            if (opts.live && index >= 15) throw Error("Action limit");
+            if (
+              opts.live &&
+              JSON.stringify(a) === JSON.stringify(s.actions.at(-1))
+            )
+              throw new BeforeAction(
+                "Repeated action refused. Inspect the effect before proceeding.",
               );
-              s.blockedReason =
-                "The agent could not produce a valid browser instruction.";
-              const next = parseDecision(
-                text,
-                snapshot.steps[s.step - 1],
-                opts.target,
-              );
-              if ("blocked" in next) {
-                s.blockedReason = reasons[next.blocked];
-                throw Error("Blocked");
-              }
-              s.blockedReason = "";
-              if ("assertions" in next) {
-                s.assertions = next.assertions;
-                s.blockedReason =
-                  "The proposed actions and checks could not be verified against the saved step.";
-                if (
-                  !covered(
-                    await ask(reviewPrompt(snapshot.steps[s.step - 1], s)),
-                  )
-                )
-                  throw Error("Incomplete coverage");
-                s.blockedReason = "";
-                break;
-              }
-              if (
-                index >= 15 ||
-                JSON.stringify(next.action) === JSON.stringify(s.actions.at(-1))
-              ) {
-                s.blockedReason = "Repeated action or action limit reached.";
-                throw Error("Blocked");
-              }
-              s.actions.push(next.action);
-            }
-            const a = s.actions[index];
-            if (!a) break;
-            if (opts.signal.aborted) throw Error("cancelled");
-            if (a.type === "goto")
+            if (a.type === "goto") {
+              if (world)
+                throw new BeforeAction(
+                  "Use the owned task and page operations for navigation.",
+                );
               await page.goto(sameOrigin(a.path, opts.target), {
                 waitUntil: "domcontentloaded",
               });
-            else {
-              const l = locate(page, a.locator);
-              await expect(l).toHaveCount(1);
-              if (
-                opts.live &&
-                (await l.evaluate(
-                  (el) =>
-                    /\b(delete|erase|purchase|pay|send|publish|transfer)\b/i.test(
-                      [
-                        el.getAttribute("aria-label"),
-                        (el as HTMLElement).innerText,
-                      ].join(" "),
-                    ) ||
-                    !!el.closest(
-                      "[data-qa-sensitive],input[type=password],input[type=file],[autocomplete*=password],[autocomplete=one-time-code]",
-                    ) ||
-                    (!!el.closest("a[href]") &&
-                      (el.closest("a[href]") as HTMLAnchorElement).origin !==
-                        location.origin),
-                ))
-              )
-                throw Error("Restricted control");
-              // Password fields require a future secret-reference adapter, never persist credentials in plans.
+            } else {
+              const allowedLink =
+                world && opts.live && a.type === "click"
+                  ? await world.allowedPageLink(
+                      locate(page, a.locator),
+                      opts.live.snapshot.steps[s.step - 1],
+                    )
+                  : undefined;
+              const l = opts.live
+                ? await preflight(
+                    page,
+                    locate,
+                    a,
+                    result.diagnostics,
+                    allowedLink,
+                  )
+                : locate(page, a.locator);
+              if (!opts.live) await expect(l).toHaveCount(1);
               if (
                 a.type === "fill" &&
                 (await l.getAttribute("type")) === "password"
               )
-                throw Error("Password entry is not supported by this adapter.");
-              if (a.type === "click") await l.click();
+                throw Error("Restricted control");
+              opts.signal.throwIfAborted();
+              if (a.type === "click") {
+                await l.click();
+                if (allowedLink) {
+                  await page.waitForURL(
+                    (u) => u.origin + u.pathname === allowedLink,
+                    { timeout: 15000 },
+                  );
+                  await page
+                    .getByRole("button", { name: "Account menu", exact: true })
+                    .waitFor({ timeout: 15000 });
+                }
+              }
               if (a.type === "fill") await l.fill(a.value);
               if (a.type === "select") {
                 if (opts.live) {
@@ -356,11 +415,221 @@ export async function executePlan(opts: {
               }
               if (a.type === "check") await l.setChecked(a.checked);
             }
+            if (opts.live) s.actions.push(a);
             result.actions.push({
               type: a.type,
               ...("locator" in a ? { locator: a.locator, matched: 1 } : {}),
               status: "completed",
             });
+          };
+          if (!opts.live) {
+            for (const a of s.actions) await perform(a);
+          } else {
+            const { snapshot, ask } = opts.live,
+              source = snapshot.steps[s.step - 1];
+            result.diagnostics = [];
+            result.scripts = [];
+            result.operations = [];
+            if (world && s.step === 1) {
+              try {
+                const recipe = validateRecipe(
+                  await ask(setupPrompt(source)),
+                  source,
+                );
+                await world.setup(recipe);
+                result.diagnostics.push(...world.proof);
+              } catch {
+                s.blockedReason =
+                  "Setup incomplete — " +
+                  world.stage +
+                  ". Inspect the fixture inventory.";
+                result.diagnostics.push(...world.proof);
+                page = world.lastPage ?? page;
+                throw Error("Setup");
+              }
+            }
+            let recoveries = 0;
+            for (let turn = 0; turn < 20; turn++) {
+              opts.signal.throwIfAborted();
+              if (world && !world.owns(page)) {
+                s.blockedReason =
+                  "Page outside this execution’s fixture scope.";
+                throw Error("Scope");
+              }
+              const path = new URL(
+                sameOrigin(
+                  page.url(),
+                  world && new URL(page.url()).origin === atlasOrigin
+                    ? atlasOrigin
+                    : opts.target,
+                ),
+              ).pathname;
+              s.blockedReason =
+                "Browser decision unavailable. Check Codex connection and case revision.";
+              const observations = {
+                fixtures: world?.inventory,
+                operations: result.operations,
+                diagnostics: result.diagnostics,
+              };
+              const prompt = livePrompt(
+                snapshot.title,
+                snapshot.steps,
+                s,
+                path,
+                await domSnapshot(page),
+                observations,
+              );
+              const text = await visualTurn(page, dir, (images) => {
+                result.visualTurns = (result.visualTurns || 0) + images.length;
+                return ask(prompt, images);
+              });
+              s.blockedReason =
+                "The agent could not produce a valid browser instruction.";
+              let next;
+              try {
+                next = parseDecision(text, source, opts.target);
+              } catch {
+                if (++recoveries > 2) throw Error("Invalid decision");
+                result.diagnostics.push(
+                  "Invalid instruction rejected before execution. Use the exact JSON schema and current step inputs.",
+                );
+                continue;
+              }
+              if ("blocked" in next) {
+                s.blockedReason = reasons[next.blocked];
+                if (
+                  next.detail &&
+                  !/https?:|@|secret|password|token|cookie|[A-Za-z0-9_-]{36,}/i.test(
+                    next.detail,
+                  )
+                )
+                  result.diagnostics.push("Agent explanation: " + next.detail);
+                throw Error("Blocked");
+              }
+              s.blockedReason = "";
+              if ("assertions" in next) {
+                s.assertions = next.assertions;
+                await repairHeading(
+                  page,
+                  locate,
+                  s.assertions,
+                  source,
+                  result.diagnostics,
+                );
+                let ambiguous = false;
+                for (const a of s.assertions) {
+                  if (!("locator" in a) || a.type === "count") continue;
+                  if ((await locate(page, a.locator).count()) <= 1) continue;
+                  if (
+                    world &&
+                    a.locator.by === "text" &&
+                    (a.type === "text" || a.type === "visible") &&
+                    (await world.canScopePanel(page, a.locator.value))
+                  ) {
+                    Object.assign(a.locator, { scope: "issue-panel" });
+                    result.diagnostics.push(
+                      "Verified one exact match inside the active task panel. Excluded duplicate text in the background list.",
+                    );
+                  } else {
+                    ambiguous = true;
+                    result.diagnostics.push(
+                      "Ambiguous assertion locator " +
+                        JSON.stringify(a.locator) +
+                        ". Use a unique control for the same outcome. Do not change the expectation.",
+                    );
+                  }
+                }
+                if (ambiguous) {
+                  s.assertions = [];
+                  if (++recoveries <= 2) continue;
+                  s.blockedReason =
+                    "The required check still matches several elements.";
+                  throw Error("Ambiguous assertion");
+                }
+                s.blockedReason =
+                  "The proposed actions and checks could not be verified against the saved step.";
+                const review = await ask(reviewPrompt(source, s, observations));
+                if (!covered(review)) {
+                  const gap = reviewGap(review);
+                  result.diagnostics.push("Coverage review: " + gap);
+                  s.blockedReason += " " + gap;
+                  if (world && ++recoveries <= 2) {
+                    result.diagnostics.push(
+                      "Incomplete step mapping. Verify every requested outcome using the fixture read-backs and exact UI assertions. Do not repeat writes.",
+                    );
+                    s.assertions = [];
+                    continue;
+                  }
+                  throw Error("Incomplete coverage");
+                }
+                s.blockedReason = "";
+                break;
+              }
+              if ("open" in next) {
+                const op = next.open;
+                if (
+                  !world ||
+                  !world.ready ||
+                  !permittedOperation(op, source, result.operations)
+                ) {
+                  s.blockedReason =
+                    "This operation requires an authorized fixture and matching source action.";
+                  throw Error("Restricted operation");
+                }
+                s.blockedReason =
+                  "Could not verify " +
+                  op.role +
+                  " · " +
+                  op.view +
+                  " · " +
+                  op.item +
+                  ".";
+                const before = world.proof.length;
+                try {
+                  page = await world.open(op);
+                } catch (error) {
+                  if (error instanceof FixtureBlock)
+                    s.blockedReason = error.message;
+                  page = world.lastPage ?? page;
+                  result.diagnostics.push(
+                    ...world.proof.slice(before),
+                    s.blockedReason,
+                  );
+                  throw error;
+                }
+                active = page;
+                result.operations.push(op);
+                result.diagnostics.push(...world.proof.slice(before));
+                s.blockedReason = "";
+                continue;
+              }
+              const actions = "script" in next ? next.script : [next.action];
+              const record = {
+                actions: actions.map((a) => a.type),
+                completed: 0,
+              };
+              result.scripts.push(record);
+              try {
+                await runScript(actions, async (a) => {
+                  await perform(a);
+                  record.completed++;
+                });
+              } catch (e) {
+                if (e instanceof BeforeAction) {
+                  result.diagnostics.push(e.message);
+                  if (++recoveries <= 2) continue;
+                  s.blockedReason = "Recovery limit reached. " + e.message;
+                } else {
+                  s.blockedReason =
+                    e instanceof Error && e.message === "Restricted control"
+                      ? "Restricted browser control."
+                      : "Browser " +
+                        actions[record.completed].type +
+                        " could not be confirmed. No automatic replay of a possible write.";
+                }
+                throw e;
+              }
+            }
           }
           if (!s.assertions.length || opts.signal.aborted)
             throw Error("Missing checks");
@@ -399,19 +668,57 @@ export async function executePlan(opts: {
                 status: "Failed",
                 observed: await observedAssertion(page, a),
               });
-              throw Error("Expected condition was not observed.");
+              if (!world) throw Error("Expected condition was not observed.");
+              result.diagnostics.push(
+                "Expected " +
+                  a.type +
+                  " was not observed for " +
+                  ("locator" in a
+                    ? JSON.stringify(a.locator)
+                    : "the requested path") +
+                  ".",
+              );
             }
           }
+          if (world && opts.live) {
+            phase = "action";
+            s.blockedReason =
+              "Could not verify the task links for this reader.";
+            const scope = await world.checkRestrictedVisibility(
+              page,
+              opts.live.snapshot.steps[s.step - 1],
+            );
+            if (scope) {
+              result.diagnostics.push(scope.detail);
+              result.assertions.push({
+                type: "restrictedLinksAbsent",
+                status: scope.leak ? "Failed" : "Passed",
+                observed: { detail: scope.detail },
+              });
+              if (!result.assertions.some((r: any) => r.status === "Failed")) {
+                s.blockedReason = scope.detail;
+                throw Error("Permission control missing");
+              }
+            }
+            phase = "assertion";
+            s.blockedReason = "";
+          }
+          if (result.assertions.some((r: any) => r.status === "Failed"))
+            throw Error("Expected condition was not observed.");
           result.status = "Passed";
           result.actual = opts.live
             ? "All browser checks passed."
             : "All reviewed assertions observed.";
         } catch {
-          result.status = opts.signal.aborted
-            ? "Blocked"
-            : phase === "assertion"
-              ? "Failed"
-              : "Blocked";
+          result.status = result.assertions.some(
+            (r: any) => r.status === "Failed",
+          )
+            ? "Failed"
+            : opts.signal.aborted
+              ? "Blocked"
+              : phase === "assertion"
+                ? "Failed"
+                : "Blocked";
           result.actual = opts.signal.aborted
             ? "Execution cancelled or access revoked."
             : phase === "assertion"
@@ -425,22 +732,26 @@ export async function executePlan(opts: {
         }
         try {
           if (opts.live && result.assertions.length) {
-            const last = result.assertions.at(-1);
+            const last =
+              result.assertions.find((r: any) => r.status === "Failed") ??
+              result.assertions.at(-1);
             result.actual +=
               " " +
               last.type +
               " — " +
               JSON.stringify(last.observed).slice(0, 600);
           }
+          if (opts.live) {
+            result.path = new URL(page.url()).pathname;
+            result.role = world?.roleOf(page) ?? "Browser";
+          }
           const prefix = "step-" + s.step;
-          await page.screenshot({
-            path: resolve(dir, prefix + ".png"),
-            mask: [
-              page.locator(
-                "input,textarea,[contenteditable],[data-qa-sensitive]",
-              ),
-            ],
+          const screenshot = await page.screenshot({
+            mask: [page.locator(maskSelector)],
             animations: "disabled",
+          });
+          await writeFile(resolve(dir, prefix + ".png"), screenshot, {
+            mode: 0o600,
           });
           await writeFile(
             resolve(dir, prefix + ".json"),
@@ -449,6 +760,9 @@ export async function executePlan(opts: {
                 step: s.step,
                 url: new URL(page.url()).origin + new URL(page.url()).pathname,
                 dom: await domSnapshot(page),
+                diagnostics: result.diagnostics,
+                operations: result.operations,
+                scripts: result.scripts,
                 actions: result.actions,
                 assertions: result.assertions,
               },
@@ -468,7 +782,30 @@ export async function executePlan(opts: {
       await opts.onStep([...results]);
     }
   } finally {
-    await session?.close().catch(() => {});
+    try {
+      if (world) {
+        let clean = true;
+        try {
+          await world.cleanup();
+        } catch {
+          clean = false;
+        }
+        const first = results[0];
+        if (first) {
+          first.fixtures = world.inventory;
+          first.cleanup = clean
+            ? "Owned resources removed or no writes made"
+            : "Cleanup incomplete. Inspect inventory.";
+          if (!clean && first.status !== "Failed") {
+            first.status = "Blocked";
+            first.actual += " Cleanup could not be verified.";
+          }
+          await opts.onStep([...results]);
+        }
+      }
+    } finally {
+      await session?.close().catch(() => {});
+    }
   }
   return { results, verdict: verdict(results) };
 }

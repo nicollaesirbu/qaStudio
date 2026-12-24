@@ -119,15 +119,17 @@ References
 - https://learn.chatgpt.com/docs/non-interactive-mode
 - https://learn.chatgpt.com/docs/app-server
 
-## Headless browser execution from story chat (0.13)
+## Adaptive browser execution from story chat (0.15)
 
-Send `Execute the tests`, `Rulează testele` or `/run` in a story’s **Test Executor** chat. The command immediately queues all eligible cases from that story. Cases needing clarification are counted separately. Actions can change test data. Use isolated test accounts and non-sensitive data. The agent sends visible page observations and saved case steps to Codex.
+Send `Execute the tests`, `Rulează testele` or `/run` in a story’s **Test Executor** chat. The command immediately queues all eligible cases from that story. Cases needing clarification are counted separately. Actions can change test data. Use isolated test accounts and non-sensitive data. The agent sends saved steps, bounded DOM observations and masked viewport screenshots to Codex. Visible page text can still contain sensitive information.
 
 For FL the worker opens Flow Dev, reads the app-version metadata and signs in with the existing QA_A test account from `~/QAAgent/playwright-regression/.env` exclusively on the pinned Flow Dev origin. The worker never sends sign-in fields to Codex. Each chat case uses a fresh context without importing manual sessions. A missing account or failed sign-in blocks execution. Missing version metadata is reported as “Not captured”. Other projects require a known deployment target (`QA_STUDIO_<PROJECT>_WEB_TARGET`) and never inherit Flow credentials.
 
-Each case opens a fresh headless Chrome context. Codex chooses one action at a time from the latest page contents. QA Studio controls the browser through the Playwright library without generating scripts or launching a test suite. A separate model check compares the actions and assertions with the original step. Only the browser can satisfy those assertions. Review the mapping and evidence before using a result for automation. Ambiguous or unsupported actions block the step. Later steps in that case depend on it. The remaining cases continue independently. Each step allows up to 15 actions.
+The worker compiles short, validated action sequences into temporary Playwright scripts in memory. The model can choose another approach after an ambiguous locator, an obstructed control or a modal. Only preflight failures can trigger a new action proposal. The worker stops after an uncertain write. A separate coverage check compares the complete step with the proposed assertions, role operations and observed setup. Playwright evaluates the assertions. A failed expectation stops dependent steps. Each independent case continues with a fresh session.
 
-Open **Progress and cancellation** to stop an individual case. Chat shows the final totals. Expand **Results and evidence** and a step to inspect the screenshot and DOM checks or download the case report. Reloading the story restores the results. The existing panel also lists these executions. Run `npm test` and, after `npm run build`, `npm run test:e2e` with a dedicated migrated database. The chat E2E uses real Chrome, an isolated target and a controlled Codex provider.
+For explicit task setup on Flow Dev, the worker can prepare private QA resources through the official Flow CLI and the Atlas API, sign in a separate reader, verify access and clean up after each case. See [Test Executor operations and limits](docs/TEST_EXECUTOR.md) before running. Review the stored diagnostics, setup evidence and cleanup state in the results. Recordings are unavailable.
+
+Open **Progress and cancellation** to stop an individual case. Chat shows the final totals. Expand **Results and evidence** and a step to inspect the screenshot and DOM checks or download the case report. **Run this case again** rechecks an unchanged case with new data. **Download Excel** uses the local Codex spreadsheet runtime. **Run data (JSON)** exports the same three tables without that dependency. Reloading the story restores the results. The existing panel also lists these executions. Run `npm test` and, after `npm run build`, `npm run test:e2e` with a dedicated migrated database. The chat E2E uses real Chrome, an isolated target and a controlled Codex provider.
 
 ## Reviewed browser plans (0.3)
 
@@ -141,7 +143,7 @@ Each execution retains an immutable case snapshot and functional hash, source re
 
 Execution is serialized on the local worker, with cancellation and a ten-minute total deadline. A stopped worker leaves an interrupted execution with a Blocked verdict unless an observed failure must be retained; it never replays actions. An approved plan is rejected if the case's functional content changes before execution. Browser sessions and evidence are excluded from Git. No reports are published to Flow or Jira.
 
-Requires installed Google Chrome (default) or a Playwright browser channel set through EXECUTOR_BROWSER_CHANNEL. Mobile/AltTester, popup workflows during execution, frames, file upload/download, multi-account orchestration, automatic test-data provisioning/cleanup and adaptive multi-page exploration remain pending. For unsupported or ambiguous steps, the plan must retain a Blocked reason. Preparing a plan opens only the target page; it does not execute case actions. Authenticated login behavior depends on the target site's automation restrictions.
+Requires installed Google Chrome (default) or a Playwright browser channel set through EXECUTOR_BROWSER_CHANNEL. The reviewed plan panel does not run the adaptive chat adapter. Mobile/AltTester, general popups, frames, file transfer and arbitrary account or fixture management remain outside this panel. For unsupported or ambiguous steps, the plan must retain a Blocked reason. Preparing a plan opens only the target page; it does not execute case actions. Authenticated login behavior depends on the target site's automation restrictions.
 
 References: [Playwright locators](https://playwright.dev/docs/api/class-locator), [isolated browser contexts](https://playwright.dev/docs/api/class-browsercontext).
 

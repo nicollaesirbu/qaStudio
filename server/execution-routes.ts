@@ -1,3 +1,4 @@
+import { executionTables, workbook } from "./execution-report";
 import {
   loginBrowser,
   saveBrowserAuth,
@@ -189,6 +190,53 @@ export function executionRoutes(
         .header("Content-Disposition", 'inline; filename="' + file + '"')
         .type(file.endsWith(".png") ? "image/png" : "application/json")
         .send(createReadStream(path));
+    },
+  );
+  app.get(
+    "/api/executions/:id/run-report/:format",
+    async (req: any, reply: any) => {
+      const r = await owned(req);
+      const format = z.enum(["xlsx", "json"]).parse(req.params.format);
+      const message = r.snapshot.chatMessage;
+      if (!message) fail(404, "No story execution.");
+      const runs = await query(
+        "SELECT * FROM browser_executions WHERE user_id=$1 AND project=$2 AND snapshot->>'source_id'=$3 AND snapshot->>'chatMessage'=$4 ORDER BY created_at,id",
+        [r.user_id, r.project, r.snapshot.source_id, String(message)],
+      );
+      if (!runs.length || runs.some((x) => !x.verdict))
+        fail(409, "Wait for execution to finish.");
+      const tables = executionTables(runs, runs[0].snapshot.excludedCases);
+      const name = (
+        "QA_Test_Execution_" +
+        r.snapshot.source_id +
+        "_" +
+        message
+      ).replace(/[^A-Za-z0-9_-]/g, "_");
+      if (format === "json")
+        return reply
+          .header(
+            "Content-Disposition",
+            'attachment; filename="' + name + '.json"',
+          )
+          .send(tables);
+      let file;
+      try {
+        file = await workbook(tables);
+      } catch {
+        fail(
+          503,
+          "Workbook unavailable. Check the local Codex spreadsheet runtime or download JSON.",
+        );
+      }
+      return reply
+        .header(
+          "Content-Disposition",
+          'attachment; filename="' + name + '.xlsx"',
+        )
+        .type(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        .send(file);
     },
   );
   app.get("/api/executions/:id/report", async (req: any, reply: any) => {

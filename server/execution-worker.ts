@@ -142,6 +142,7 @@ export async function executionTick() {
     } else {
       const live = r.snapshot.chatMessage
         ? {
+            project: r.project,
             snapshot: r.snapshot,
             prepare: async (page: Page) => {
               r.build = await prepareTarget(
@@ -155,11 +156,12 @@ export async function executionTick() {
                 [r.id, r.build],
               );
             },
-            ask: async (prompt: string) => {
+            ask: async (prompt: string, images: string[] = []) => {
               const answer = await runConfigured(
                 prompt,
                 abort.signal,
                 "executor",
+                images,
               );
               const current = await query(
                 "UPDATE browser_executions e SET ai_configuration=$2 WHERE e.id=$1 AND e.state='running' AND EXISTS (SELECT 1 FROM cases c WHERE c.id=e.case_id AND c.functional_hash=e.snapshot->>'functional_hash' AND c.revision::text=e.snapshot->>'revision' AND NOT c.needs_clarification) RETURNING id",

@@ -50,6 +50,10 @@ export function requirePassed(c: any, e: any, a: any) {
     throw Error(
       "A completed Passed execution of the current functional case version is required.",
     );
+  if (e.results?.some((r: any) => r.fixtures || r.operations?.length))
+    throw Error(
+      "This execution requires a role-aware fixture adapter before automated replay.",
+    );
   const plan = validatePlan(e.plan, e.snapshot.steps, e.target);
   if (!Array.isArray(e.results) || e.results.length !== plan.steps.length)
     throw Error("Execution evidence is incomplete.");

@@ -27,19 +27,23 @@ export function headlessTarget(
   }
 }
 
+export async function qaAccounts() {
+  return parseEnv(
+    await readFile(
+      join(homedir(), "QAAgent", "playwright-regression", ".env"),
+      "utf8",
+    ),
+  );
+}
+
 // Never send the local test login to a target supplied by a message or page.
 export async function prepareTarget(
   page: Page,
   project: string,
   target: string,
   signal: AbortSignal,
-  loadAccount = async () =>
-    parseEnv(
-      await readFile(
-        join(homedir(), "QAAgent", "playwright-regression", ".env"),
-        "utf8",
-      ),
-    ),
+  loadAccount = qaAccounts,
+  role: "editor" | "reader" = "editor",
 ) {
   const raw = await page
     .locator('meta[name="app-version"]')
@@ -59,19 +63,20 @@ export async function prepareTarget(
     });
     await login.waitFor({ state: "visible", timeout: 15000 });
     verify();
-    const config = await loadAccount();
+    const config: Record<string, string | undefined> = await loadAccount();
+    const account = role === "reader" ? "DEV_B" : "QA_A";
+    const email = config[account + "_LOGIN"],
+      password = config[account + "_PASSWORD"];
     if (
-      !config.QA_A_LOGIN ||
-      !config.QA_A_PASSWORD ||
+      !email ||
+      !password ||
       new URL(config.INTRA_BASE_URL!).origin !== new URL(flowDev).origin
     )
       throw Error("Missing QA identity");
     verify();
-    await page
-      .getByRole("textbox", { name: "Email", exact: true })
-      .fill(config.QA_A_LOGIN);
+    await page.getByRole("textbox", { name: "Email", exact: true }).fill(email);
     verify();
-    await page.locator("input[type=password]").fill(config.QA_A_PASSWORD);
+    await page.locator("input[type=password]").fill(password);
     verify();
     await login.click();
     await login.waitFor({ state: "hidden", timeout: 15000 });

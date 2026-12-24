@@ -52,6 +52,11 @@ There is no message broker or vector database service separate from PostgreSQL. 
 
 ## Browser execution lifecycle
 
+The [adaptive story executor](TEST_EXECUTOR.md) uses `server/live-browser.ts` for the model contract and `server/browser-script.ts` for preflight, script compilation, locator diagnostics and ephemeral masked viewport inputs. The worker supplies the validated action parameters. Model text never enters the script source. `server/executor-world.ts` manages the isolated QA sessions and associates verified resource IDs with the aliases in the case. The Dev adapters in `server/flow-fixtures.ts` and `server/atlas-fixtures.ts` provision and reconcile the temporary resources. Cross-application operations are limited to the pinned Flow and Atlas Dev origins. The worker stores operational observations on the step and the cleanup inventory on the first result. The single-session automation adapter rejects executions that require those resources.
+
+The following diagram describes reviewed plans.
+
+
 ```mermaid
 sequenceDiagram
     actor Tester
@@ -82,7 +87,7 @@ sequenceDiagram
 
 Planning uses `queued_plan → planning → ready`; execution uses `ready → queued → running → completed`. Cancellation, invalid prerequisites and stale workers lead to `cancelled`, `blocked` or `interrupted` states. Workflow state and test verdict are separate: a completed workflow can have a Failed or Blocked verdict. Interrupted workflows retain previously observed failures.
 
-The browser plan is a validated allowlist, not generated executable JavaScript. It preserves source step count, order and expected text. Actions support navigation, click, fill, select and checkbox state; assertions cover visibility, exact text/value, count, enabled state, checkbox state and URL. Navigation stays on the target origin. Review is still necessary to ensure the proposed assertions cover the complete business meaning.
+The reviewed plan uses a validated allowlist. It preserves source step count, order and expected text. Actions support navigation, click, fill, select and checkbox state; assertions cover visibility, exact text/value, count, enabled state, checkbox state and URL. Navigation stays on the target origin. Review is still necessary to ensure the proposed assertions cover the complete business meaning.
 
 Unresolved steps remain Blocked. A non-passing prerequisite blocks its dependents, while independent steps can continue. Assertions are checked by Playwright; the model does not decide a step passed merely by describing it. There are no automatic retries, hidden locator repairs or silent expectation changes.
 
@@ -117,7 +122,7 @@ erDiagram
 
 The API validates session, origin and project membership before protected operations. Regression requests additionally require a lead role. Owner-scoped records are not shared just because users belong to the same project. The worker rechecks active membership before and during execution.
 
-Codex chat runs with user configuration ignored, read-only sandboxing and shell, browser, app and delegation features disabled. The local worker owns browser access. It accepts a reviewed plan or an explicit story chat execution request. A story command binds eligible case revisions and the server-resolved target to an owner-scoped message and queued browser executions in one transaction. The worker reads the build in headless Chrome and signs in to Flow Dev with the dedicated local QA account before observing test steps. The worker validates a single structured action per observation and checks the proposed assertions against the saved step in a separate model invocation. Browser assertions and captured evidence determine the verdict. Story messages hydrate progress and evidence from the associated execution records. The child environment excludes application/database secrets and API billing credentials. Chat has a three-minute deadline; browser execution has a ten-minute deadline. Worker interruption never automatically replays actions.
+Codex chat runs with user configuration ignored, read-only sandboxing and shell, browser, app and delegation features disabled. The local worker owns browser access. It accepts a reviewed plan or an explicit story chat execution request. A story command binds eligible case revisions and the server-resolved target to an owner-scoped message and queued browser executions in one transaction. The worker reads the build in headless Chrome and signs in to Flow Dev with the dedicated local QA account before observing test steps. The adaptive worker validates each proposed action or bounded action sequence and compiles temporary scripts with fixed operations and argument indexes. It can reobserve the page after a failed preflight. The coverage review checks the original step against the actions, role operations, setup observations and proposed assertions in a separate model invocation. Browser assertions and captured evidence determine the verdict. Story messages hydrate progress and evidence from the associated execution records. The child environment excludes application/database secrets and API billing credentials. Chat has a three-minute deadline; browser execution has a ten-minute deadline. Worker interruption never automatically replays actions.
 
 Browser authentication is separate from QA Studio authentication. Saved target-site sessions are private local files scoped to owner/project/origin. They are copied into fresh browser contexts, never sent to the model or served as evidence. The application does not provide its own encryption-at-rest layer. Retention, encrypted backups, a restricted database runtime role and stronger multi-user isolation are rollout requirements.
 

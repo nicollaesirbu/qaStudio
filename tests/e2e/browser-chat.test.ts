@@ -142,3 +142,117 @@ test("story chat drives a changing browser, persists Passed, Failed and Blocked 
       await rm(".local/evidence/" + id, { recursive: true, force: true });
   }
 });
+
+test("executor chat repairs a duplicate label, replans around a modal and retains the action history", async () => {
+  const target = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<input role="combobox" aria-label="Search work items"><div hidden role="listbox" aria-label="Search work items"></div>
+ <button onclick="document.querySelector('dialog').showModal()">Open</button>
+ <button onclick="document.body.innerHTML='Wrong control'">Background</button>
+ <dialog role="dialog"><button onclick="document.querySelector('p').innerText=document.querySelector('input').value;this.closest('dialog').close()">Confirm</button></dialog>
+ <h1><button aria-label="Edit Summary"><span>Search result</span></button></h1><p data-testid="result">Waiting</p><span>T-OPEN</span>`);
+  });
+  await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
+  let id = "",
+    retryId = "";
+  try {
+    await withAIWorkspace(
+      async (page) => {
+        const stage = page.getByRole("button", {
+          name: "FL-901 Test Executor",
+          exact: true,
+        });
+        await stage.click();
+        const composer = page.getByRole("textbox", {
+          name: "Ask Test Executor about FL-901",
+        });
+        await composer.fill("/run");
+        await expect(
+          page.getByText(/Codex receives page observations/),
+        ).toBeVisible();
+        await composer.press("Enter");
+        const results = page.locator(".browserResults");
+        await expect(results).toContainText("1 Passed · 0 Failed · 0 Blocked", {
+          timeout: 45000,
+        });
+        await page.reload();
+        await stage.click();
+        await results.getByText("Results and evidence").click();
+        await results.getByText("Step 1 · Passed").click();
+        await expect(results).toContainText("Label matched 2 elements");
+        await expect(results).toContainText("dialog blocks");
+        await expect(results).toContainText(
+          "Verified the same exact visible title",
+        );
+        await expect(results).toContainText("masked viewport observations");
+        const href = await results
+          .getByRole("link", { name: "Download report" })
+          .getAttribute("href");
+        id = href!.split("/")[3];
+        const report = await (
+          await page.request.get(new URL(href!, page.url()).href)
+        ).json();
+        expect(report.steps[0].actions.map((a: any) => a.locator.name)).toEqual(
+          ["Search work items", "Open", "Confirm"],
+        );
+        expect(report.steps[0].scripts.map((s: any) => s.completed)).toEqual([
+          2, 0, 1,
+        ]);
+        expect(report.steps[0].visualTurns).toBe(5);
+        await expect(results).toContainText("Ambiguous assertion locator");
+        await results
+          .getByRole("button", { name: "Run this case again" })
+          .click();
+        await expect(results).toHaveCount(2);
+        await expect(results.last()).toContainText(
+          "1 Passed · 0 Failed · 0 Blocked",
+          { timeout: 45000 },
+        );
+        await results.last().getByText("Results and evidence").click();
+        const nextPath = await results
+          .last()
+          .getByRole("link", { name: "Download report" })
+          .getAttribute("href");
+        retryId = nextPath!.split("/")[3];
+        expect(retryId).not.toBe(id);
+        const nextReport = await (
+          await page.request.get(new URL(nextPath!, page.url()).href)
+        ).json();
+        expect(nextReport.case.retryOf).toBe(id);
+        expect(nextReport.case.id).toBe(report.case.id);
+        expect(nextReport.case.functional_hash).toBe(
+          report.case.functional_hash,
+        );
+        await expect(results.first()).toContainText("1 Passed");
+      },
+      {
+        analysis: true,
+        webTarget: "http://127.0.0.1:" + (target.address() as any).port,
+        setup: async (c) => {
+          await c.query(
+            "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES('FL-901','FL','owner','Search','Test','1')",
+          );
+          await c.query(
+            "INSERT INTO cases(id,user_id,project,source_id,title,functional_hash,steps) VALUES($1,'owner','FL','FL-901','Recover search',$2,$3)",
+            [
+              randomUUID(),
+              randomUUID(),
+              JSON.stringify([
+                {
+                  action: "Recover search",
+                  data: "T-OPEN",
+                  expected: "T-OPEN",
+                },
+              ]),
+            ],
+          );
+        },
+      },
+    );
+  } finally {
+    target.close();
+    for (const key of [id, retryId])
+      if (/^[a-f0-9-]{36}$/.test(key))
+        await rm(".local/evidence/" + key, { recursive: true, force: true });
+  }
+});

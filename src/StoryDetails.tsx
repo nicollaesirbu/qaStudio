@@ -440,6 +440,22 @@ export function StoryDetails({
                 {!!m.executions?.length && (
                   <BrowserResults
                     rows={m.executions}
+                    rerun={
+                      running || busy || outstanding.length
+                        ? undefined
+                        : (id) =>
+                            void act(async () => {
+                              await api(
+                                base + "/stories/" + story.id + "/browser-runs",
+                                {
+                                  message: "/run",
+                                  retryId: id,
+                                  requestKey: crypto.randomUUID(),
+                                },
+                              );
+                              await Promise.all([update(), refresh()]);
+                            })
+                    }
                     cancel={(id) =>
                       void act(async () => {
                         await api("/executions/" + id + "/cancel", {});
@@ -490,6 +506,14 @@ export function StoryDetails({
             send();
           }}
         >
+          {stage === "executor" && executionCommand(draft) && (
+            <small>
+              Runs eligible cases in isolated browsers. Codex receives page
+              observations and masked screenshots. Flow Dev setup can create
+              temporary tasks and Wiki pages and remove owned fixtures after the
+              run.
+            </small>
+          )}
           <div className="compose">
             <textarea
               ref={composer}

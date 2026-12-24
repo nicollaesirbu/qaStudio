@@ -87,8 +87,8 @@ export function Executor({
         Use a dedicated test environment and non-sensitive test data. Sign in
         through the browser-session controls when needed. Popups during
         execution, file uploads and mobile testing are not supported in this
-        version. Screenshots and DOM evidence stay on this Mac; review them
-        before sharing.
+        version. Story chat uses Codex to analyze page observations and masked
+        screenshots. Review saved evidence before sharing.
       </p>
       {error && (
         <div role="alert" className="error">
@@ -321,6 +321,14 @@ export function Executor({
               <p className="muted">
                 {s.startedAt} — {s.finishedAt}
               </p>
+              {s.cleanup && <p>Cleanup · {s.cleanup}</p>}
+              {!!s.diagnostics?.length && (
+                <ul>
+                  {s.diagnostics.map((note: string, i: number) => (
+                    <li key={i}>{note}</li>
+                  ))}
+                </ul>
+              )}
               {s.assertions?.map((a: any, i: number) => (
                 <p key={i}>
                   {a.type} {a.locator ? JSON.stringify(a.locator) : a.path}:{" "}

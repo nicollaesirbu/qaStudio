@@ -4,6 +4,10 @@ type Step = {
   actual: string;
   status: string;
   evidence: string[];
+  diagnostics?: string[];
+  cleanup?: string;
+  visualTurns?: number;
+  scripts?: number;
 };
 type Execution = {
   id: string;
@@ -23,9 +27,11 @@ type Execution = {
 export function BrowserResults({
   rows,
   cancel,
+  rerun,
 }: {
   rows: Execution[];
   cancel: (id: string) => void;
+  rerun?: (id: string) => void;
 }) {
   const first = rows[0];
   const finished = rows.filter((r) => r.verdict);
@@ -53,6 +59,16 @@ export function BrowserResults({
           <br />
           {first.target}
         </small>
+        {!active && (
+          <div>
+            <a href={"/api/executions/" + first.id + "/run-report/xlsx"}>
+              Download Excel
+            </a>{" "}
+            <a href={"/api/executions/" + first.id + "/run-report/json"}>
+              Run data (JSON)
+            </a>
+          </div>
+        )}
         {rows.map((r) => (
           <div key={r.id}>
             <b>
@@ -66,18 +82,37 @@ export function BrowserResults({
                 </button>
               )}
             </div>
+            {r.steps?.[0]?.cleanup && (
+              <small>Cleanup · {r.steps[0].cleanup}</small>
+            )}
             {r.reason && <p>{r.reason}</p>}
 
             {r.steps?.map((s) => (
               <details key={s.step}>
                 <summary>
-                  Step {s.step} · {s.status}
+                  Step {s.step} ·{" "}
+                  {s.actual === "A required earlier step did not pass."
+                    ? "Not run"
+                    : s.status}
                 </summary>
                 <p>
                   Expected — {s.expected}
                   <br />
                   Observed — {s.actual}
                 </p>
+                {!!s.visualTurns && (
+                  <small>
+                    {s.visualTurns} masked viewport observations ·{" "}
+                    {s.scripts || 0} temporary scripts
+                  </small>
+                )}
+                {!!s.diagnostics?.length && (
+                  <ul>
+                    {s.diagnostics.map((note, i) => (
+                      <li key={i}>{note}</li>
+                    ))}
+                  </ul>
+                )}
                 {s.evidence.map((file) => (
                   <a
                     key={file}
@@ -90,6 +125,15 @@ export function BrowserResults({
                 ))}
               </details>
             ))}
+            {r.verdict && rerun && !active && (
+              <button
+                className="link"
+                title="Start a new browser run for this case with fresh data"
+                onClick={() => rerun(r.id)}
+              >
+                Run this case again
+              </button>
+            )}
             {r.verdict && (
               <a href={"/api/executions/" + r.id + "/report"}>
                 Download report
