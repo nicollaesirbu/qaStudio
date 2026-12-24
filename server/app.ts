@@ -52,6 +52,7 @@ export async function buildApp(
   team: {
     launch?: Parameters<typeof teamAccess>[1];
     provider?: Parameters<typeof teamAccess>[2];
+    flowRequest?: typeof fetch;
   } = {},
 ) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
@@ -105,7 +106,7 @@ export async function buildApp(
           : err.message,
     });
   });
-  teamAccess(app, team.launch, team.provider);
+  teamAccess(app, team.launch, team.provider, team.flowRequest);
   aiSettingsRoutes(app);
   function reject(status: number, message: string): never {
     throw Object.assign(Error(message), { statusCode: status });

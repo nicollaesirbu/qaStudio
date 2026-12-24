@@ -1,3 +1,4 @@
+import { FlowReadError } from "./personal-flow";
 import { createServer, request } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
@@ -31,9 +32,9 @@ export async function listenPersonal(
       }
       const out = await handle(JSON.parse(data), abort.signal);
       res.end(JSON.stringify(out));
-    } catch {
+    } catch (error) {
       res.statusCode = 409;
-      res.end();
+      res.end(error instanceof FlowReadError ? error.code : "");
     }
   });
   async function close() {
@@ -63,11 +64,14 @@ export async function personalCall(
   message: Call,
   signal?: AbortSignal,
 ) {
-  const unavailable = Error(
-    message.kind === "flow" || message.kind === "fixtures"
-      ? "Connect your own Flow account in Connections and check issue access."
-      : "Personal provider unavailable. Check Connections and try again.",
-  );
+  const unavailable =
+    message.kind === "flow"
+      ? new FlowReadError("unavailable")
+      : Error(
+          message.kind === "fixtures"
+            ? "Connect your own Flow account in Connections and check issue access."
+            : "Personal provider unavailable. Check Connections and try again.",
+        );
   if (!isMember(id)) throw unavailable;
   const [row] = await query(
     "SELECT socket_path FROM team_accounts WHERE user_id=$1",
@@ -90,7 +94,11 @@ export async function personalCall(
         res.on("error", fail);
         res.on("end", () => {
           try {
-            if (res.statusCode !== 200) throw unavailable;
+            if (res.statusCode !== 200) {
+              if (message.kind === "flow")
+                return reject(FlowReadError.decode(data));
+              throw unavailable;
+            }
             resolve(JSON.parse(data));
           } catch {
             fail();

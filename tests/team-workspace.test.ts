@@ -10,7 +10,11 @@ import {
 import { allowedRoute } from "../server/team-workspace";
 import { personalCall } from "../server/team-link";
 import { Tester } from "../server/team-portal";
-import { personalFlow } from "../server/personal-flow";
+import {
+  personalFlow,
+  readPersonalIssue,
+  FlowReadError,
+} from "../server/personal-flow";
 import { resolve } from "node:path";
 
 test("Project policy separates lead role, browser execution, automation and mobile access", () => {
@@ -124,6 +128,88 @@ test("Isolated Flow CLI checks the invited email and pinned uid before every rea
         personalFlow({ ...account, ...update }, args),
         /Could not verify personal Flow/,
       );
+  } finally {
+    if (old) process.env.FLOW_EXECUTABLE = old;
+    else delete process.env.FLOW_EXECUTABLE;
+  }
+});
+
+test("Personal imports use only the verified issue endpoint and preserve safe failure reasons", async () => {
+  const old = process.env.FLOW_EXECUTABLE;
+  process.env.FLOW_EXECUTABLE = resolve("tests/e2e/fixtures/team-flow.cjs");
+  const account = {
+    email: "first@example.test",
+    uid: "fixture-first",
+    token: "fixture-first-account",
+  };
+  const signal = new AbortController().signal;
+  const issue = {
+    key: "FL-25",
+    projectKey: "FL",
+    title: "Source",
+    description: "Requirement",
+    updatedAt: "revision",
+  };
+  try {
+    let calls = 0;
+    const read = (
+      body: unknown,
+      status = 200,
+      identity: typeof account | undefined = account,
+      key = issue.key,
+    ) =>
+      readPersonalIssue(identity, key, signal, async (url, opts) => {
+        calls++;
+        if (
+          String(url) !== "https://intra-hub-dev.web.app/api/v1/issues/FL-25" ||
+          opts?.method !== "GET" ||
+          opts.redirect !== "error" ||
+          opts.cache !== "no-store" ||
+          new Headers(opts.headers).get("Authorization") !==
+            "Bearer " + account.token
+        )
+          throw Error("Incorrect request");
+        return Response.json(body, { status });
+      });
+    await assert.rejects(readPersonalIssue(undefined, "FL-25", signal), {
+      code: "disconnected",
+    });
+    await assert.rejects(read(issue, 200, account, "FL-25/other"), {
+      code: "key",
+    });
+    await assert.rejects(read(issue, 200, { ...account, uid: "new-user" }), {
+      code: "identity",
+    });
+    assert.equal(calls, 0);
+    for (const payload of [
+      { ...issue, extra: "private" },
+      { issue },
+      { data: issue },
+    ])
+      assert.deepEqual(await read(payload), issue);
+    assert.equal(calls, 3);
+    for (const invalid of [
+      { ...issue, key: "FL-26" },
+      { ...issue, projectKey: "JM3" },
+      { key: "FL-25" },
+    ])
+      await assert.rejects(read(invalid), { code: "invalid" });
+    for (const [status, code] of [
+      [401, "rejected"],
+      [403, "forbidden"],
+      [404, "missing"],
+      [429, "unavailable"],
+      [503, "unavailable"],
+    ] as const)
+      await assert.rejects(
+        read({ error: "private" }, status),
+        (err: unknown) =>
+          err instanceof FlowReadError &&
+          err.code === code &&
+          !err.message.includes("private"),
+      );
+    assert.equal(FlowReadError.decode("private error").code, "unavailable");
+    assert.equal(FlowReadError.decode("constructor").code, "unavailable");
   } finally {
     if (old) process.env.FLOW_EXECUTABLE = old;
     else delete process.env.FLOW_EXECUTABLE;

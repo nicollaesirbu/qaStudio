@@ -3,7 +3,13 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { denied, isMember, saveMember } from "./team-policy";
 import { listenPersonal } from "./team-link";
-import { flowToken, personalFlow, type FlowAccount } from "./personal-flow";
+import {
+  readPersonalIssue,
+  FlowReadError,
+  flowToken,
+  personalFlow,
+  type FlowAccount,
+} from "./personal-flow";
 import type { Tester } from "./team-portal";
 import { headlessTarget } from "./headless-target";
 import { query } from "./db";
@@ -44,6 +50,7 @@ export class TeamWorkspace {
   constructor(
     private app: FastifyInstance,
     private tester: Tester,
+    private flowRequest = fetch,
   ) {}
   async open() {
     const email = this.tester.email;
@@ -63,19 +70,16 @@ export class TeamWorkspace {
             message.provider,
           );
         case "flow": {
-          if (!this.flow || !/^([A-Z][A-Z0-9]*)-\d+$/.test(message.key))
-            throw denied();
-          const result = await personalFlow(
-            this.flow,
-            ["issue", "show", message.key],
+          const account = this.flow;
+          const issue = await readPersonalIssue(
+            account,
+            message.key,
             signal,
+            this.flowRequest,
           );
-          if (
-            result.key !== message.key ||
-            result.projectKey !== message.key.split("-")[0]
-          )
-            throw denied();
-          return result;
+          if (this.closed || this.flow !== account)
+            throw new FlowReadError("disconnected");
+          return issue;
         }
         // Only the trusted execution worker needs a scoped copy to finish owned fixture cleanup after disconnect.
         case "fixtures":

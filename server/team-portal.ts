@@ -157,6 +157,7 @@ export async function portal(
   origin: () => string,
   factory = personalProvider,
   workspaceApp?: FastifyInstance,
+  flowRequest = fetch,
 ) {
   const app = Fastify({
     logger: false,
@@ -275,7 +276,7 @@ export async function portal(
       const tester = new Tester(email, factory);
       if (workspaceApp) {
         joining.add(token);
-        tester.workspace = new TeamWorkspace(workspaceApp, tester);
+        tester.workspace = new TeamWorkspace(workspaceApp, tester, flowRequest);
         try {
           await tester.workspace.open();
           if (!origin()) throw Error();

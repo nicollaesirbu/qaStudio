@@ -111,6 +111,7 @@ export function teamAccess(
   app: FastifyInstance,
   launch = launchTunnel,
   factory?: ProviderFactory,
+  flowRequest = fetch,
 ) {
   type Share = {
     url: string;
@@ -183,7 +184,13 @@ export function teamAccess(
     current = share;
     problem = "";
     try {
-      const site = await portal(emails, () => share.url, factory, app);
+      const site = await portal(
+        emails,
+        () => share.url,
+        factory,
+        app,
+        flowRequest,
+      );
       share.portal = site;
       const signal = share.controller.signal;
       signal.throwIfAborted();

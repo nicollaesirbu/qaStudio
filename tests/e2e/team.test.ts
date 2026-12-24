@@ -97,7 +97,30 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
   reservation.close();
   await once(reservation, "close");
   process.env.APP_ORIGIN = "http://127.0.0.1:" + port;
+  const reads: string[] = [];
   const app = await buildApp({
+    flowRequest: async (url, options) => {
+      if (
+        new Headers(options?.headers).get("Authorization") !==
+        "Bearer fixture-first-account"
+      )
+        return new Response(null, { status: 401 });
+      const key = String(url).split("/").at(-1)!;
+      reads.push(key);
+      if (key === "FL-403")
+        return new Response("private response", { status: 403 });
+      if (key !== "FL-25") return new Response(null, { status: 404 });
+      return Response.json({
+        issue: {
+          key,
+          projectKey: "FL",
+          title: "Personal Flow story",
+          description: "Verified private requirement",
+          type: "story",
+          updatedAt: "1",
+        },
+      });
+    },
     launch: async (url, emails, signal) => {
       expect(emails).toEqual([a, b]);
       local = url;
@@ -331,20 +354,30 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
     ).toBeVisible();
     await page.getByRole("button", { name: "User stories" }).click();
     await page.getByRole("button", { name: "Add story" }).click();
-    await page.getByLabel("Flow issue key").fill("FL-321");
+    await page.getByLabel("Flow issue key").fill("FL-403");
+    await page.getByRole("button", { name: "Import from Flow" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Flow denied access to this issue",
+    );
+    await expect(page.getByText("private response")).toHaveCount(0);
+    expect(
+      (await query("SELECT count(*)::int AS total FROM sources"))[0].total,
+    ).toBe(0);
+    await page.getByLabel("Flow issue key").fill("FL-25");
     await page.getByRole("button", { name: "Import from Flow" }).click();
     await expect(page.getByText("Personal Flow story").first()).toBeVisible();
     await page.getByLabel("Test case format").selectOption("csv");
     await page
-      .getByLabel("Ask Test Analysis about FL-321")
+      .getByLabel("Ask Test Analysis about FL-25")
       .fill("Generate test cases");
     await page.getByRole("button", { name: "Send message" }).click();
     const csv = page.getByRole("link", { name: "Download CSV" });
     await expect(csv).toBeVisible({ timeout: 20000 });
+    expect(reads).toEqual(["FL-403", "FL-25", "FL-25"]);
     const downloaded = page.waitForEvent("download");
     await csv.click();
     const file = await downloaded;
-    expect(file.suggestedFilename()).toBe("FL-321_test_cases.csv");
+    expect(file.suggestedFilename()).toBe("FL-25_test_cases.csv");
     expect(await readFile(await file.path(), "utf8")).toContain(
       "Open the item",
     );
@@ -412,10 +445,10 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
     ).toBeVisible();
     await page.getByRole("button", { name: "User stories" }).click();
     await page
-      .getByRole("button", { name: "FL-321 Test Executor", exact: true })
+      .getByRole("button", { name: "FL-25 Test Executor", exact: true })
       .click();
     await page
-      .getByLabel("Ask Test Executor about FL-321")
+      .getByLabel("Ask Test Executor about FL-25")
       .fill("Execute the tests");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page.locator(".browserResults")).toContainText(
@@ -443,15 +476,10 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
       page.getByRole("button", { name: "Regression Runner" }),
     ).toHaveCount(0);
     expect(
-      await status(page, "/projects/FL/sources", "POST", { key: "FL-321" }),
+      await status(page, "/projects/FL/sources", "POST", { key: "FL-25" }),
     ).toBe(403);
     expect(
-      await status(
-        page,
-        "/projects/FL/stories/FL-321/browser-runs",
-        "POST",
-        {},
-      ),
+      await status(page, "/projects/FL/stories/FL-25/browser-runs", "POST", {}),
     ).toBe(403);
     await owner.getByLabel("FL role").selectOption("none");
     await owner.getByText("Save permissions").click();
