@@ -1,3 +1,4 @@
+import { TeamAccess } from "./TeamAccess";
 import { useEffect, useState } from "react";
 import { api } from "./workspace";
 import type { AISettings, Model } from "../server/ai-settings";
@@ -175,6 +176,7 @@ export function AIConfiguration() {
           </button>
         </div>
       </form>
+      <TeamAccess />
       <h2>Recent AI requests</h2>
       <p>
         Recorded model and reasoning settings at request start. Older requests

@@ -8,7 +8,7 @@ This document records the agreed direction. [Architecture](ARCHITECTURE.md) dist
 
 - Initial team: 2–3 testers, including a QA lead.
 - Initial platform: a web UI served by the owner's Mac. Testers should not need to install a separate client on their own machines.
-- Current release: an owner-only local pilot. The API binds to loopback. Google multi-user login and remote team access are not operational yet.
+- Current release: a local owner workspace and an optional [temporary team chat pilot](TEAM_ACCESS.md). The owner API binds to loopback. Shared project access with Google login remains pending.
 - Target: a hybrid deployment with a shared control plane and local execution workers for browsers, mobile devices, Unity builds and AltTester.
 - Product coverage: Web and Mobile/Unity. Web browser execution is implemented first; JM3 Mobile/Unity build preparation and device checks are implemented in 0.6; native suite orchestration remains planned.
 
@@ -45,7 +45,7 @@ Today, Flow issue reads are implemented, but the installed connector does not pr
 
 ## AI providers and accounts
 
-The desired experience is **Auto** with a manual provider override. Codex CLI is connected for the local owner. Other providers, including Claude, are not connected.
+The desired experience is **Auto** with a manual provider override. Codex CLI is connected for the local owner. The separate team chat listener accepts personal Codex device sign-in or an Anthropic API key for Claude.
 
 Google authentication identifies a QA Studio user; it does not authorize AI consumption. A ChatGPT subscription is not treated as an API key or an API credit allocation. The current local Codex integration uses the owner's existing CLI login and never shares that connection with another QA Studio user. It does not purchase credits or silently fall back to a different provider.
 

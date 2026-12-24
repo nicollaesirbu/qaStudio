@@ -66,14 +66,22 @@ export function consumeEvent(event: any, state: CodexAnswer) {
       Object.entries(event.usage).filter(([, v]) => typeof v === "number"),
     ) as Record<string, number>;
 }
+// A temporary tester login must never resolve the owner's home or use Keychain.
+export function testerEnv(home: string): NodeJS.ProcessEnv {
+  return { ...childEnv(), HOME: home, CODEX_HOME: home, NO_COLOR: "1" };
+}
+
 export async function runCodex(
   prompt: string,
   signal: AbortSignal,
   command = executable(),
   images: string[] = [],
   configuration?: { model: string; effort: string },
+  testerHome?: string,
 ): Promise<CodexAnswer> {
-  const cwd = resolve(".local/codex-chat");
+  const cwd = testerHome
+    ? resolve(testerHome, "chat")
+    : resolve(".local/codex-chat");
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const args = [
     "exec",
@@ -93,6 +101,13 @@ export async function runCodex(
     "-C",
     cwd,
   ];
+  if (testerHome)
+    args.push(
+      "-c",
+      'cli_auth_credentials_store="file"',
+      "--no-read-memories",
+      "--no-subagents",
+    );
   if (configuration)
     args.push("--model", configuration.model, "--effort", configuration.effort);
   for (const feature of [
@@ -113,7 +128,7 @@ export async function runCodex(
   return new Promise((resolveAnswer, reject) => {
     const child = spawn(command, args, {
       cwd,
-      env: childEnv(),
+      env: testerHome ? testerEnv(testerHome) : childEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });

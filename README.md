@@ -16,7 +16,7 @@ The release number appears above **QA Studio** in the navigation and in the work
 - [Native AI failure analysis](docs/NATIVE_FAILURE_ANALYSIS.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
-The implementation is an owner-only local pilot, not the completed team MVP. See the roadmap for integration boundaries and remaining work.
+The main workspace is local to the owner. [Temporary team access](docs/TEAM_ACCESS.md) provides isolated agent chats through an email-protected Cloudflare Quick Tunnel. Open **Settings → Team access** to invite testers. Sharing is off by default.
 
 ## Run on this Mac
 
@@ -68,13 +68,13 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 
 | Capability            | Current state                                              | Required next step                                                 |
 | --------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| AI chat               | Owner-only Codex CLI chat                                  | Authorized team access with user attribution and spending controls |
+| AI chat               | Local Codex and temporary tester Codex or Claude API chats  | Project-aware team access and spending controls |
 | Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
 | Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
 | Regression Runner     | Managed web and prepared native runs, evidence and reruns  | Approved Flow reporting and broader native adapters                |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
-| Team deployment       | Not enabled                                                | Google client, invitations, personal connections and HTTPS         |
+| Team deployment       | Temporary chat pilot                                                | Google client, invitations, personal connections and HTTPS         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
 | Operations            | Local launcher                                             | Resource leases, recovery, backups, retention and launchd          |
 
@@ -112,7 +112,7 @@ The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegati
 
 The worker serializes requests, records running/completed/failed states, supports cancellation and enforces a three-minute timeout. Interrupted requests are never automatically replayed. Public events retain completion state, source revisions and numeric usage. Raw stderr, reasoning and tool payloads are not saved or returned. Responses use Markdown with tables and code blocks. Raw HTML and remote image rendering are disabled.
 
-Verification includes 49 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. Google multi-user login and individual team provider connections remain pending.
+Verification includes 49 automated checks and live browser tests for real Codex responses, follow-up context and persistence. Live Flow-attached drafting and direct Flow links were verified in the browser. The full shared project workflow with Google sign-in remains pending.
 
 References
 

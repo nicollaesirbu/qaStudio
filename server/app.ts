@@ -1,3 +1,4 @@
+import { teamAccess } from "./team-access";
 import { queueChatExecution, attachExecutions } from "./chat-execution";
 import {
   activeConversation,
@@ -40,7 +41,12 @@ declare module "fastify" {
     actor: { id: string; email: string; name: string };
   }
 }
-export async function buildApp() {
+export async function buildApp(
+  team: {
+    launch?: Parameters<typeof teamAccess>[1];
+    provider?: Parameters<typeof teamAccess>[2];
+  } = {},
+) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -84,6 +90,7 @@ export async function buildApp() {
           : err.message,
     });
   });
+  teamAccess(app, team.launch, team.provider);
   aiSettingsRoutes(app);
   function reject(status: number, message: string): never {
     throw Object.assign(Error(message), { statusCode: status });
