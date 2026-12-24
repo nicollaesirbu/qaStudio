@@ -166,6 +166,18 @@ export async function domSnapshot(page: Page) {
       })),
   );
 }
+// Relative checks refer to the active, verified application. Navigation
+// permissions and the reviewed plan target remain unchanged.
+export function observationTarget(
+  page: Page,
+  target: string,
+  world?: Pick<ExecutorWorld, "owns">,
+) {
+  if (!world) return target;
+  if (target !== flowDev || !world.owns(page))
+    throw Error("Observation outside the owned fixture");
+  return new URL(page.url()).origin === atlasOrigin ? atlasOrigin : target;
+}
 export async function check(page: Page, a: any, target: string) {
   if (a.type === "url") {
     await expect(page).toHaveURL(sameOrigin(a.path, target), { timeout: 7000 });
@@ -455,6 +467,41 @@ export async function executePlan(opts: {
                 throw Error("Setup");
               }
             }
+            if (world && s.step > 1) {
+              const before = world.proof.length;
+              s.blockedReason =
+                "Could not verify the task view and editor controls.";
+              const checks = await world.inspectManual(
+                snapshot.steps[0],
+                source,
+              );
+              if (world.proof.length !== before) {
+                page = world.lastPage ?? page;
+                result.diagnostics.push(...world.proof.slice(before));
+              }
+              if (checks.length) {
+                for (const observed of checks) {
+                  result.assertions.push({
+                    type: "manualPageActionAvailable",
+                    status: "Failed",
+                    observed,
+                  });
+                  result.diagnostics.push(
+                    observed.key +
+                      " (" +
+                      observed.view +
+                      ") — " +
+                      observed.missing +
+                      " unavailable in Flow. Checked the related pages area, Add and More actions. Link work item targets work items. Atlas offers " +
+                      observed.atlasControl +
+                      ".",
+                  );
+                }
+                phase = "assertion";
+                throw Error("Missing manual page action");
+              }
+              s.blockedReason = "";
+            }
             let recoveries = 0;
             for (let turn = 0; turn < 20; turn++) {
               opts.signal.throwIfAborted();
@@ -463,14 +510,8 @@ export async function executePlan(opts: {
                   "Page outside this execution’s fixture scope.";
                 throw Error("Scope");
               }
-              const path = new URL(
-                sameOrigin(
-                  page.url(),
-                  world && new URL(page.url()).origin === atlasOrigin
-                    ? atlasOrigin
-                    : opts.target,
-                ),
-              ).pathname;
+              const origin = observationTarget(page, opts.target, world);
+              const path = new URL(sameOrigin(page.url(), origin)).pathname;
               s.blockedReason =
                 "Browser decision unavailable. Check Codex connection and case revision.";
               const observations = {
@@ -494,7 +535,7 @@ export async function executePlan(opts: {
                 "The agent could not produce a valid browser instruction.";
               let next;
               try {
-                next = parseDecision(text, source, opts.target);
+                next = parseDecision(text, source, origin);
               } catch {
                 if (++recoveries > 2) throw Error("Invalid decision");
                 result.diagnostics.push(
@@ -593,7 +634,7 @@ export async function executePlan(opts: {
                   ".";
                 const before = world.proof.length;
                 try {
-                  page = await world.open(op);
+                  page = await world.open(op, source);
                 } catch (error) {
                   if (error instanceof FixtureBlock)
                     s.blockedReason = error.message;
@@ -662,7 +703,7 @@ export async function executePlan(opts: {
                 s.blockedReason = "The check targets sensitive content.";
                 throw Error("Sensitive");
               }
-              await check(page, a, opts.target);
+              await check(page, a, observationTarget(page, opts.target, world));
               result.assertions.push({
                 ...a,
                 status: "Passed",
@@ -702,7 +743,10 @@ export async function executePlan(opts: {
                 status: scope.leak ? "Failed" : "Passed",
                 observed: { detail: scope.detail },
               });
-              if (!result.assertions.some((r: any) => r.status === "Failed")) {
+              if (
+                scope.inconclusive &&
+                !result.assertions.some((r: any) => r.status === "Failed")
+              ) {
                 s.blockedReason = scope.detail;
                 throw Error("Permission control missing");
               }

@@ -1,3 +1,4 @@
+import { savedTable, inspectManualView, manualTargets } from "./wiki-checks";
 import { personalCall } from "./team-link";
 import { personalFlow, type FlowAccount } from "./personal-flow";
 import { writeFile, rename } from "node:fs/promises";
@@ -466,7 +467,13 @@ export class ExecutorWorld {
         (key ? "task mention " + key : "body " + text),
     );
   }
-  private async insertTable(p: Page, key: string) {
+  private async insertTable(
+    p: Page,
+    key: string,
+    pageId: string,
+    item: string,
+    source?: Source,
+  ) {
     const edit = p.getByRole("button", { name: "Edit", exact: true });
     await edit.click();
     await p.locator("[contenteditable=true]").press("/");
@@ -484,20 +491,79 @@ export class ExecutorWorld {
     await p.getByRole("button", { name: "Update", exact: true }).click();
     await edit.waitFor({ timeout: 15000 });
     await p.reload();
-    await expect(table).toContainText(key, { timeout: 15000 });
-    const row = table.locator('[data-issue-row="' + key + '"]');
-    const unavailable = table.getByText(/No tasks found for these keys/i);
-    await row.or(unavailable).waitFor({ timeout: 12000 });
-    if (await unavailable.isVisible())
+    const verified = await savedTable(
+      p,
+      key,
+      () => this.atlas!.links(pageId),
+      source,
+    );
+    if (!verified)
       throw new FixtureBlock(
-        "Atlas saved the task table but could not resolve the verified Flow task " +
+        "Atlas saved the task table but could not resolve a required row for " +
           key +
-          ". The editor saw no matching tasks or lacked access.",
+          ".",
       );
-    await expect(row).toContainText(key);
-    this.proof.push("Verified saved task table row " + key);
+    await expect
+      .poll(() => this.atlas!.links(pageId), { timeout: 12000 })
+      .toEqual([{ key, source: "auto" }]);
+    this.proof.push(
+      "Verified after reload on " +
+        item +
+        " — " +
+        verified.header +
+        ". Verified the sole automatic relationship to " +
+        key +
+        ".",
+      verified.warning ?? "Verified saved task table row " + key,
+    );
   }
-  async open(op: Operation): Promise<Page> {
+
+  async inspectManual(setup: Source, step: Source) {
+    if (!this.config || !this.atlas) return [];
+    const targets = manualTargets(this.config, setup, step);
+    const checks = [];
+    for (const target of targets) {
+      const key = this.task(target.task);
+      const record = this.page(target.title);
+      const links = await this.atlas.links(record.id);
+      if (
+        target.unlink
+          ? links.length !== 1 ||
+            links[0].key !== key ||
+            links[0].source !== "manual"
+          : links.length !== 0
+      )
+        return [];
+      const atlas = await this.open({
+        role: "editor",
+        view: "atlasTask",
+        item: target.task,
+      });
+      const page = await this.open({
+        role: "editor",
+        view: target.view,
+        item: target.task,
+      });
+      if (target.unlink) {
+        for (const p of this.config.pages.filter(
+          (p) => p.task === target.task && p.relation === "manual",
+        ))
+          await expect(
+            page
+              .getByTestId("atlas-pages")
+              .getByRole("link", { name: p.title, exact: true }),
+          ).toHaveAttribute(
+            "href",
+            atlasOrigin + "/wiki/p/" + this.page(p.title).id,
+          );
+      }
+      const check = await inspectManualView(page, atlas, target, key);
+      if (check) checks.push(check);
+    }
+    return checks;
+  }
+
+  async open(op: Operation, source?: Source): Promise<Page> {
     this.signal.throwIfAborted();
     if (!this.ready) throw Error("No active fixtures");
     const { role, view, item } = op;
@@ -528,7 +594,8 @@ export class ExecutorWorld {
         this.proof.some(
           (v) =>
             v.includes("Verified manual link") ||
-            v.includes("Verified automatic relationship"),
+            v.includes("Verified automatic relationship") ||
+            v.includes("Verified the sole automatic relationship"),
         )
       ) {
         const links = p.getByTestId("atlas-pages");
@@ -600,7 +667,7 @@ export class ExecutorWorld {
       if (view === "table") {
         if (role !== "editor" || !op.task)
           throw Error("Invalid editor or task");
-        await this.insertTable(wiki, this.task(op.task));
+        await this.insertTable(wiki, this.task(op.task), page.id, item, source);
       }
       if (view === "mention") {
         if (role !== "editor" || !op.task)
@@ -639,7 +706,17 @@ export class ExecutorWorld {
       )
     )
       return;
-    const privatePages = this.config.pages.filter((p) => p.restricted);
+    const url = new URL(page.url());
+    const panel = url.searchParams.get("selectedIssue");
+    const [alias, key] =
+      Object.entries(this.project.ledger.issues).find(
+        ([, key]) => panel === key || url.pathname === "/browse/" + key,
+      ) ?? [];
+    if (!alias || !key)
+      throw new FixtureBlock("Unable to identify the reader's task.");
+    const privatePages = this.config.pages.filter(
+      (p) => p.restricted && p.task === alias,
+    );
     if (!privatePages.length) return;
     const block = page.getByTestId("atlas-pages");
     await expect(block).toBeVisible();
@@ -648,18 +725,49 @@ export class ExecutorWorld {
       .evaluateAll((links) =>
         links.map((a) => (a as HTMLAnchorElement).pathname),
       );
-    for (const p of privatePages) {
-      const path = "/wiki/p/" + this.page(p.title).id;
-      if (paths.includes(path))
-        return {
-          leak: true,
-          detail: "A restricted page link is visible in the task view.",
-        };
-    }
+    const expected = privatePages.map(
+      (p) => "/wiki/p/" + this.page(p.title).id,
+    );
+    if (expected.some((path) => paths.includes(path)))
+      return {
+        leak: true,
+        inconclusive: false,
+        detail: "A restricted page link is visible in the task view.",
+      };
+    const view = panel ? "panel" : "full";
+    const editor = await this.open({ role: "editor", view, item: alias });
+    const editorBlock = editor.getByTestId("atlas-pages");
+    const linked = async () =>
+      editorBlock
+        .locator("a[href]")
+        .evaluateAll((links) =>
+          links.map((a) => (a as HTMLAnchorElement).pathname),
+        );
+    await expect
+      .poll(linked, { timeout: 6500 })
+      .toEqual(expect.arrayContaining(expected))
+      .catch(() => {});
+    const controls = await linked();
+    const visible = expected.filter((path) => controls.includes(path)).length;
+    const inconclusive = visible !== expected.length;
     return {
       leak: false,
+      inconclusive,
       detail:
-        "Restricted link destinations absent. Restricted pages use a separate space. This does not isolate permission filtering.",
+        "Restricted links in Flow " +
+        view +
+        " for " +
+        key +
+        ": reader 0/" +
+        expected.length +
+        ", editor " +
+        visible +
+        "/" +
+        expected.length +
+        "." +
+        (inconclusive
+          ? " Flow binds one space. The editor cannot see every restricted page here either, so this does not establish permission filtering."
+          : " Verified the positive control in the same task view."),
     };
   }
   async allowedPageLink(l: import("playwright").Locator, source: Source) {

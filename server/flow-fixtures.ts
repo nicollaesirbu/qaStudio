@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
@@ -84,18 +85,35 @@ export class ProjectFixture {
     this.ledger.attempted = true;
     this.ledger.cleanup = "Pending";
     await this.save();
-    await write(
-      "project",
-      "create",
-      key,
-      name,
-      "--preset",
-      "basic",
-      "--board",
-      "scrum",
-    );
-    if (!ownedProject(await this.project(), this.ledger, this.uid))
-      throw Error("Owner mismatch");
+    // A transport error can follow a committed creation. Reconcile the
+    // generated identity without ever submitting a second creation.
+    let uncertain: unknown;
+    try {
+      await write(
+        "project",
+        "create",
+        key,
+        name,
+        "--preset",
+        "basic",
+        "--board",
+        "scrum",
+      );
+    } catch (error) {
+      uncertain = error;
+    }
+    this.stage = "Read back the new Flow project and owner";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      signal.throwIfAborted();
+      const row = await this.project().catch(() => undefined);
+      if (row) {
+        if (row.deletedAt || !ownedProject(row, this.ledger, this.uid))
+          throw uncertain ?? Error("Owner mismatch");
+        break;
+      }
+      if (attempt === 2) throw uncertain ?? Error("Project not visible");
+      await wait(250 * (attempt + 1), undefined, { signal });
+    }
     this.stage = "Verify Flow editor and reader membership";
     for (const uid of actors)
       await write("project", "members", key, "add", uid);
