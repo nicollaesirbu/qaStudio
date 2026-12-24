@@ -14,7 +14,7 @@ export const locatorSchema = z.discriminatedUnion("by", [
     })
     .strict(),
 ]);
-const action = z.discriminatedUnion("type", [
+export const action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("click"), locator: locatorSchema }).strict(),
   z
     .object({

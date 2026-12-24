@@ -36,7 +36,7 @@ Choose a project and use **Add story** to import an issue from Flow. Each row sh
 - Click a case title to inspect saved steps, data and expected results. **Needs clarification** is a manual local flag per case. **New draft** opens the case editor with the story selected.
 - Test Executor counts the latest recorded outcome for each case with matching functional steps. Its details start with failed and blocked cases when present. Automation coverage counts cases with a passing validation and a saved commit for those steps.
 - **Needs attention** includes stories with failed, blocked or flagged cases. **Complete** requires at least one case, all passed, all covered and no outstanding flags. Other stories appear under **In progress**.
-- Enter sends a message and Shift+Enter adds a line. The chat provides advice. Execution, validation and Git operations remain explicit actions in the agent tools. QA leads can open **Regression Runner** under the project selector.
+- Enter sends a message and Shift+Enter adds a line. In a story’s Test Executor chat, **Run in browser** opens the execution controls. Ordinary messages remain advisory. Validation and Git operations require explicit actions. QA leads can open **Regression Runner** under the project selector.
 
 ## Implemented
 
@@ -106,7 +106,7 @@ Set CODEX_LOCAL_ENABLED=true to enable the local owner's connection. CODEX_EXECU
 
 Choose Auto or Codex CLI in any agent conversation. Only the owner account can use this connection. Each agent has separate project-scoped conversation history. Up to 20 recent messages, each bounded to 8,000 characters, are replayed into an ephemeral CLI turn. This is application-managed conversational context, not a shared CLI thread. Attach up to three imported Flow sources through the request API, or one through the UI. Sources are reread with the verified Flow identity before their content is sent to Codex. Exact intra-hub-dev.web.app/browse links in the current message are also resolved when they belong to the selected project.
 
-The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegation features disabled, user configuration ignored and web search disabled. This increment provides advice and test-case drafting in chat. The Test Executor panel handles reviewed browser execution; Test Automation supports reviewed generation, validation, separate-branch commits and optional branch pushes. It never creates Pull Requests or merges. Existing global CLI account settings still govern allowance and credits. The app does not set up an API key or buy credits.
+The CLI runs with read-only sandboxing, shell/code-mode/browser/app and delegation features disabled, user configuration ignored and web search disabled. Story chat supports test-case drafting and explicit browser execution through the local worker. The Test Executor panel handles reviewed browser execution; Test Automation supports reviewed generation, validation, separate-branch commits and optional branch pushes. It never creates Pull Requests or merges. Existing global CLI account settings still govern allowance and credits. The app does not set up an API key or buy credits.
 
 The worker serializes requests, records running/completed/failed states, supports cancellation and enforces a three-minute timeout. Interrupted requests are never automatically replayed. Public events retain completion state, source revisions and numeric usage. Raw stderr, reasoning and tool payloads are not saved or returned. Responses use Markdown with tables and code blocks. Raw HTML and remote image rendering are disabled.
 
@@ -117,7 +117,15 @@ References
 - https://learn.chatgpt.com/docs/non-interactive-mode
 - https://learn.chatgpt.com/docs/app-server
 
-## Browser Test Executor (0.3)
+## Browser execution from a story chat (0.12)
+
+Open the story’s **Test Executor** chat and type `Execute the tests`, `Rulează testele` or `/run`, or choose **Run in browser**. Confirm the target URL, environment, build and selected saved cases in chat. Select **Execute** to start. For private targets use **Open sign-in** and **Save session** first. Only the local owner can launch a run. Use isolated test accounts and non-sensitive data. Actions can change the application. The agent sends visible UI observations and case data to Codex.
+
+Each case opens a fresh headless Chrome context. Codex chooses one action at a time from the latest page contents. QA Studio controls the browser through the Playwright library without generating scripts or launching a test suite. A separate model check compares the actions and assertions with the original step. Only the browser can satisfy those assertions. Review the mapping and evidence before using a result for automation. Ambiguous or unsupported actions block the step. Later steps in that case depend on it. The remaining cases continue independently. A batch accepts up to 100 cases without open clarifications and each step allows up to 15 actions.
+
+Use **Cancel test** to stop an individual case. Expand a step in the conversation to inspect the screenshot and DOM checks or download the case report. Reloading the story restores the results. The existing panel also lists these executions. Run `npm test` and, after `npm run build`, `npm run test:e2e` with a dedicated migrated database. The chat E2E uses real Chrome, an isolated target and a controlled Codex provider.
+
+## Reviewed browser plans (0.3)
 
 Open **Test Executor**, choose a saved local case, target URL, environment and tested build, then **Prepare with Codex**. The worker reads the initial DOM in a fresh Chrome context and asks Codex for a structured execution plan. Review the source steps, locators, actions, assertions and dependencies, then select the review checkbox and **Execute reviewed plan**. The plan cannot remove/reorder steps or change their expected text. AI proposals are not proof of business coverage: the tester reviews that mapping before execution.
 

@@ -1,3 +1,4 @@
+import { liveSteps } from "../server/live-browser";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -10,7 +11,7 @@ let target: string;
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html");
   res.end(
-    `<h1>Executor fixture</h1><label>Name <input id="name"></label><button onclick="document.querySelector('#result').textContent='Hello '+document.querySelector('#name').value">Submit</button><p id="result" data-testid="result">Ready</p><input type="password" value="never-capture-this">`,
+    `<h1>Executor fixture</h1><select aria-label="Country"><option>Choose</option><option value="ro">Romania</option></select><label>Name <input id="name"></label><button onclick="document.querySelector('#result').textContent='Hello '+document.querySelector('#name').value">Submit</button><p id="result" data-testid="result">Ready</p><input type="password" value="never-capture-this">`,
   );
 });
 before(async () => {
@@ -183,5 +184,51 @@ test("saved authentication is isolated by owner, project and origin and expires"
     assert.equal(await savedBrowserAuth(user, project, target), undefined);
   } finally {
     await rm(path, { force: true });
+  }
+});
+
+test("chat uses visible option labels and saves replayable values only after coverage review", async () => {
+  const id = randomUUID();
+  const steps = [
+    {
+      action: "Select Romania",
+      data: "Romania",
+      expected: "Romania is selected",
+    },
+  ];
+  const plan = liveSteps(steps);
+  const locator = { by: "label", value: "Country" };
+  const answers = [
+    { action: { type: "select", locator, value: "Romania" } },
+    { expected: steps[0].expected, assertions: [{ type: "visible", locator }] },
+    { covered: false },
+  ];
+  const prompts: string[] = [];
+  try {
+    const result = await executePlan({
+      id,
+      target,
+      signal: new AbortController().signal,
+      plan,
+      live: {
+        snapshot: { title: "Select country", steps },
+        ask: async (prompt) => {
+          prompts.push(prompt);
+          return JSON.stringify(answers.shift());
+        },
+      },
+      onStep: async () => {},
+    });
+    assert.equal(result.verdict, "Blocked");
+    assert.equal(prompts.length, 3);
+    assert.match(prompts[0], /Romania/);
+    assert.doesNotMatch(prompts.join(""), /"ro"|never-capture-this/);
+    assert.deepEqual(plan.steps[0].actions, [
+      { type: "select", locator, value: "ro" },
+    ]);
+    assert.equal(result.results[0].evidence.length, 2);
+    assert.match(result.results[0].actual, /could not be verified/);
+  } finally {
+    await rm(resolve(evidenceRoot(), id), { recursive: true, force: true });
   }
 });

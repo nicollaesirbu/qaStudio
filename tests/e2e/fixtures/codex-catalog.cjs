@@ -9,6 +9,55 @@ if (process.argv.includes("exec")) {
   let input = "";
   process.stdin.on("data", (chunk) => (input += chunk));
   process.stdin.on("end", () => {
+    if (input.startsWith("QA Studio coverage check.")) {
+      console.log(
+        JSON.stringify({
+          type: "item.completed",
+          item: {
+            type: "agent_message",
+            text: JSON.stringify({ covered: true }),
+          },
+        }),
+      );
+      return;
+    }
+    if (input.startsWith("QA Studio live browser turn.")) {
+      const { current, completed, dom } = JSON.parse(
+        input.split("Observation JSON:\n")[1],
+      );
+      const button = dom.find(
+        (el) => el.tag === "button" && el.text === current.action,
+      );
+      const decision =
+        current.action === "Invalid"
+          ? { verdict: "Passed" }
+          : button && !completed.length
+            ? {
+                action: {
+                  type: "click",
+                  locator: { by: "role", value: "button", name: button.text },
+                },
+              }
+            : completed.length && dom.some((el) => el.testId === "result")
+              ? {
+                  expected: current.expected,
+                  assertions: [
+                    {
+                      type: "text",
+                      locator: { by: "testId", value: "result" },
+                      value: current.expected,
+                    },
+                  ],
+                }
+              : { blocked: "precondition" };
+      console.log(
+        JSON.stringify({
+          type: "item.completed",
+          item: { type: "agent_message", text: JSON.stringify(decision) },
+        }),
+      );
+      return;
+    }
     const history = JSON.parse(
       input.split("Conversation (JSON):\n")[1].split("\nReturn ONLY")[0],
     );

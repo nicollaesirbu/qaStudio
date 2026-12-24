@@ -1,3 +1,4 @@
+import { liveSteps } from "./live-browser";
 import { runConfigured } from "./ai-settings";
 import { savedBrowserAuth } from "./browser-auth";
 import { db, query } from "./db";
@@ -83,10 +84,15 @@ export async function executionTick() {
     if (r.user_id !== "owner" || !(await allowed()))
       throw Error("Local owner authorization unavailable.");
     const [current] = await query(
-      "SELECT functional_hash FROM cases WHERE id=$1",
+      "SELECT functional_hash,needs_clarification,revision FROM cases WHERE id=$1",
       [r.case_id],
     );
-    if (current?.functional_hash !== r.snapshot.functional_hash)
+    if (
+      current?.functional_hash !== r.snapshot.functional_hash ||
+      (r.snapshot.chatMessage &&
+        (current.needs_clarification ||
+          current.revision !== r.snapshot.revision))
+    )
       throw Error("Case changed. Prepare a new execution.");
     const storageState = await savedBrowserAuth(r.user_id, r.project, r.target);
     if (r.state === "queued_plan") {
@@ -130,20 +136,43 @@ export async function executionTick() {
         [r.id, JSON.stringify(plan)],
       );
     } else {
-      const plan = validatePlan(r.plan, r.snapshot.steps, r.target);
+      const live = r.snapshot.chatMessage
+        ? {
+            snapshot: r.snapshot,
+            ask: async (prompt: string) => {
+              const answer = await runConfigured(
+                prompt,
+                abort.signal,
+                "executor",
+              );
+              const current = await query(
+                "UPDATE browser_executions e SET ai_configuration=$2 WHERE e.id=$1 AND e.state='running' AND EXISTS (SELECT 1 FROM cases c WHERE c.id=e.case_id AND c.functional_hash=e.snapshot->>'functional_hash' AND c.revision::text=e.snapshot->>'revision' AND NOT c.needs_clarification) RETURNING id",
+                [r.id, answer.configuration],
+              );
+              if (!current.length || !(await allowed()) || abort.signal.aborted)
+                throw Error("Execution unavailable");
+              return answer.text;
+            },
+          }
+        : undefined;
+      const plan = live
+        ? liveSteps(r.snapshot.steps)
+        : validatePlan(r.plan, r.snapshot.steps, r.target);
       const result = await executePlan({
         id: r.id,
         target: r.target,
         plan,
+        live,
         signal: abort.signal,
         storageState,
         onStep: async (results) => {
           await query(
-            "UPDATE browser_executions SET results=$2,verdict=CASE WHEN state='cancelled' THEN $3 ELSE verdict END,updated_at=now() WHERE id=$1 AND state IN ('running','cancelled')",
+            "UPDATE browser_executions SET results=$2,plan=$4,verdict=CASE WHEN state='cancelled' THEN $3 ELSE verdict END,updated_at=now() WHERE id=$1 AND state IN ('running','cancelled')",
             [
               r.id,
               JSON.stringify(results),
               results.some((s) => s.status === "Failed") ? "Failed" : "Blocked",
+              JSON.stringify(plan),
             ],
           );
         },

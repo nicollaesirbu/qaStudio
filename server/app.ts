@@ -1,3 +1,4 @@
+import { queueChatExecution, attachExecutions } from "./chat-execution";
 import { appVersion } from "../version";
 import { aiSettingsRoutes } from "./ai-settings";
 import { storyRoutes } from "./story-board";
@@ -202,11 +203,23 @@ export async function buildApp() {
     ],
   }));
   storyRoutes(app, membership);
+  app.post(
+    "/api/projects/:project/stories/:story/browser-runs",
+    async (req: any) => {
+      await membership(req, req.params.project);
+      return queueChatExecution(
+        req.actor.id,
+        req.params.project,
+        req.params.story,
+        req.body,
+      );
+    },
+  );
   app.get("/api/projects/:project/messages", async (req: any) => {
     await membership(req, req.params.project);
     const agent = z.enum(agents).parse(req.query.agent);
     if (agent === "regression") await membership(req, req.params.project, true);
-    return query(
+    const messages = await query(
       "SELECT * FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 AND story_id IS NOT DISTINCT FROM $4::text ORDER BY id DESC LIMIT 100",
       [
         req.actor.id,
@@ -215,6 +228,14 @@ export async function buildApp() {
         storyKey.optional().parse(req.query.storyId) ?? null,
       ],
     ).then((r) => r.reverse());
+    if (agent === "executor" && req.query.storyId)
+      await attachExecutions(
+        messages,
+        req.actor.id,
+        req.params.project,
+        req.query.storyId,
+      );
+    return messages;
   });
   app.get("/api/projects/:project/runs", async (req: any) => {
     const m = await membership(req, req.params.project);
