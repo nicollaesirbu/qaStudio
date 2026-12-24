@@ -72,11 +72,18 @@ Before stopping a service, check that its PID still belongs to this checkout's e
 
 For hot-reload development, stop the built API, set `APP_ORIGIN=http://127.0.0.1:5173`, run `npm run dev`, and run `npm run worker`, `npm run regression-worker` `npm run mobile-worker` and `npm run native-worker` separately. Avoid starting a duplicate worker while the launcher-managed worker is active. Restore the built origin before returning to `npm run local`.
 
+## Application version
+
+Use `npm version minor --no-git-tag-version` for a new feature release or `npm version patch --no-git-tag-version` for a patch release. This updates the manifest and the lockfile together. Rebuild the UI and restart the managed API and workers when idle so the running services use the same release.
+
+Run `npx tsx --test tests/version.test.ts` for the brand component. After building, run `npm run test:e2e` against a migrated test database. The browser test starts its own loopback server, checks the release above QA Studio on desktop and mobile, and compares the footer and API with the package version.
+
 ## Validation
 
 ```sh
-npm test
 npm run build
+npm test
+npm run test:e2e
 npm audit --omit=dev
 ```
 

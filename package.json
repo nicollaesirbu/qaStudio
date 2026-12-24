@@ -1,6 +1,6 @@
 {
   "name": "qa-studio",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "mobile-worker": "tsx server/mobile-service.ts",
     "regression-worker": "tsx server/regression-service.ts",
     "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "tsx --test tests/e2e/*.test.ts",
     "db:migrate": "tsx server/migrate.ts",
     "setup": "node scripts/setup.mjs",
     "local": "node scripts/start-local.mjs",

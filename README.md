@@ -1,6 +1,8 @@
 # QA Studio
 
-An English-language local QA workspace using the approved pale green design. Version 0.9 opens on an expandable overview of imported stories with a separate conversation for each testing stage. The full four-agent MVP remains in development.
+An English-language local QA workspace using the approved pale green design. The workspace opens on an expandable overview of imported stories with a separate conversation for each testing stage. The full four-agent MVP remains in development.
+
+The release number appears above **QA Studio** in the navigation and in the workspace footer. The UI, `/api/config` and the Codex client read the version from `package.json`. See [release and verification steps](docs/LOCAL_DEVELOPMENT.md#application-version).
 
 ## Documentation
 
@@ -80,7 +82,7 @@ A blocked chat request is a connection status, not an AI answer. Browser executi
 
 Every QA Studio implementation requires automated unit tests and automated E2E tests that verify the affected workflow from the user's perspective. Follow the [testing requirements](AGENTS.md) and report both results separately.
 
-Run `npm test`, `npm run build` and `npm audit --omit=dev`. Tests create namespaced temporary local users/data and clean up only those records. Use a dedicated database in CI.
+Run `npm run build`, `npm test`, `npm run test:e2e` and `npm audit --omit=dev`. Tests create namespaced temporary local users/data and clean up only those records. Use a dedicated database in CI.
 
 Coverage includes authentication, origin enforcement, roles, cross-user isolation, concurrent duplicate requests, access revocation and revision conflicts. Browser verification uses real local services and read-only Flow access.
 

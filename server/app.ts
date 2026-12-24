@@ -1,3 +1,4 @@
+import { appVersion } from "../version";
 import { aiSettingsRoutes } from "./ai-settings";
 import { storyRoutes } from "./story-board";
 import { nativeRoutes } from "./native-routes";
@@ -108,7 +109,7 @@ export async function buildApp() {
   app.get("/api/config", async () => ({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
-    version: "0.6.0",
+    version: appVersion,
   }));
   app.post("/api/auth/local", async (req, reply) => {
     if (!["127.0.0.1", "::1"].includes(req.ip))

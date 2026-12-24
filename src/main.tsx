@@ -1,3 +1,4 @@
+import { appVersion } from "../version";
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { AIConfiguration } from "./AIConfiguration";
 import { RegressionWorkspace } from "./RegressionWorkspace";
@@ -879,8 +880,8 @@ function App() {
             </>
           )}
           <p className="bottom">
-            QA Studio 0.9 / Persistent local workspace / Flow is the reporting
-            destination
+            QA Studio v{appVersion} / Persistent local workspace / Flow is the
+            reporting destination
           </p>
         </main>
       )}

@@ -1,3 +1,5 @@
+import { appVersion } from "../version";
+
 const paths = {
   story: "M5 4q0-1 1-1h12q1 0 1 1v17l-7-5-7 5z",
   analysis:
@@ -80,7 +82,8 @@ export function Brand() {
           <path d="m14 17 3 3 10-10m-6 14 5 4" />
         </g>
       </svg>
-      QA Studio
+      <span className="brandVersion">v{appVersion}</span>
+      <span className="brandName">QA Studio</span>
     </div>
   );
 }

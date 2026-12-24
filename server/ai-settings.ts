@@ -1,3 +1,4 @@
+import { appVersion } from "../version";
 import { z } from "zod";
 import { query } from "./db";
 import { spawn } from "node:child_process";
@@ -158,7 +159,7 @@ export function listModels(command = executable()): Promise<Model[]> {
     send({
       id: 0,
       method: "initialize",
-      params: { clientInfo: { name: "qa_studio", version: "0.9.0" } },
+      params: { clientInfo: { name: "qa_studio", version: appVersion } },
     });
   });
 }
