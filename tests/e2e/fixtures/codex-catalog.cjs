@@ -65,7 +65,17 @@ if (process.argv.includes("exec")) {
     const result = message.includes("malformed")
       ? "invalid JSON"
       : JSON.stringify({
-          message: "Review the clear scenario and the unresolved empty state.",
+          message:
+            message === "Check conversation"
+              ? "Earlier markers: " +
+                history
+                  .slice(0, -1)
+                  .filter((turn) => turn.body.includes("old-marker")).length +
+                ". Current story attached: " +
+                history.some((turn) =>
+                  turn.body.startsWith("Attached Flow sources,"),
+                )
+              : "Review the clear scenario and the unresolved empty state.",
           cases: [
             {
               title: 'Open "linked", specification',

@@ -839,3 +839,100 @@ test("CSV export is private and format selection cannot publish Flow cases", asy
     403,
   );
 });
+
+test("clear context archives the entire selected chat only, blocking stale and active requests", async () => {
+  const storyId = "FL-3901";
+  const scope = { agent: "executor", storyId };
+  const clear = (lastMessageId: string, overrides = {}, project = "FL") =>
+    app.inject({
+      method: "POST",
+      url: "/api/projects/" + project + "/messages/clear",
+      headers,
+      payload: { ...scope, lastMessageId, ...overrides },
+    });
+  await query(
+    "INSERT INTO sources(id,project,user_id,title,body,revision) VALUES($1,'FL',$2,'Reset','details','v1')",
+    [storyId, id],
+  );
+  await query(
+    `INSERT INTO messages(user_id,project,agent,story_id,role,body)
+    SELECT $1,'FL','executor',$2,'assistant','past' FROM generate_series(1,105)`,
+    [id, storyId],
+  );
+  await query(
+    `INSERT INTO messages(user_id,project,agent,story_id,role,body) VALUES
+    ($1,'FL','executor',NULL,'user','keep'),
+    ($1,'FL','analysis',$3,'user','keep'),
+    ($1,'FL','executor','FL-3902','user','keep'),
+    ($1,'JM3','executor',$3,'user','keep'),
+    ($2,'FL','executor',$3,'user','keep')`,
+    [id, other, storyId],
+  );
+  const sent = await app.inject({
+    method: "POST",
+    url: "/api/projects/FL/runs",
+    headers,
+    payload: { ...scope, message: "active", requestKey: randomUUID() },
+  });
+  assert.equal(sent.statusCode, 201);
+  const read = async () =>
+    (
+      await app.inject({
+        url: "/api/projects/FL/messages?agent=executor&storyId=" + storyId,
+        headers,
+      })
+    ).json();
+  const latest = (await read()).at(-1).id;
+  assert.equal((await clear(latest)).statusCode, 409);
+  assert.equal((await clear(latest, {}, "JM3")).statusCode, 403);
+  assert.equal(
+    (await clear(latest, { agent: "regression", storyId: undefined }))
+      .statusCode,
+    403,
+  );
+  await tick();
+  assert.equal((await clear(latest)).statusCode, 409);
+  const messages = await read();
+  assert.equal(messages.length, 100);
+  const execution = randomUUID();
+  const caseId = randomUUID();
+  await query(
+    "INSERT INTO cases(id,user_id,project,source_id,title,functional_hash,steps) VALUES($1,$2,'FL',$3,'Case','v1','[]')",
+    [caseId, id, storyId],
+  );
+  await query(
+    `INSERT INTO browser_executions(id,user_id,project,case_id,snapshot,target,environment,build,request_key,state)
+     VALUES($1,$2,'FL',$3,$4,'http://localhost','QA','fixture',$5,'running')`,
+    [
+      execution,
+      id,
+      caseId,
+      { source_id: storyId, chatMessage: latest },
+      randomUUID(),
+    ],
+  );
+  assert.equal((await clear(messages.at(-1).id)).statusCode, 409);
+  await query(
+    "UPDATE browser_executions SET state='completed',verdict='Passed' WHERE id=$1",
+    [execution],
+  );
+  assert.equal((await clear(messages.at(-1).id)).statusCode, 200);
+  assert.deepEqual(await read(), []);
+  assert.equal(
+    (
+      await query("SELECT verdict FROM browser_executions WHERE id=$1", [
+        execution,
+      ])
+    )[0].verdict,
+    "Passed",
+  );
+  const kept = await query(
+    "SELECT id FROM messages WHERE user_id=ANY($1) AND body='keep' AND archived_at IS NULL",
+    [[id, other]],
+  );
+  assert.equal(kept.length, 5);
+  assert.equal(
+    (await query("SELECT id FROM runs WHERE id=$1", [sent.json().id])).length,
+    1,
+  );
+});

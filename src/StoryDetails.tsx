@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { executionCommand } from "../execution-command";
 import { BrowserResults } from "./BrowserChat";
+import { ClearContext } from "./ClearContext";
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icons";
@@ -139,8 +140,10 @@ export function StoryDetails({
     const timer = setInterval(update, 3500);
     composer.current?.focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => {
-      composer.current?.closest(".focus")?.scrollIntoView({ block: "nearest" });
-      composer.current?.scrollIntoView({ block: "nearest" });
+      const chat = composer.current?.closest(".storyChat");
+      const row = chat?.closest(".storyRow");
+      const target = row && row.clientHeight <= window.innerHeight ? row : chat;
+      target?.scrollIntoView({ block: "center" });
     });
     return () => {
       clearInterval(timer);
@@ -366,13 +369,34 @@ export function StoryDetails({
           </p>
         )}
       </section>
-      <section>
+      <section className="storyChat">
         <div className="between">
           <div className="agentHead">
-            <span className="spark">
-              <Icon name="spark" size={18} />
+            <span className="flex">
+              <span className="spark">
+                <Icon name="spark" size={18} />
+              </span>
+              {names[stage]} agent
             </span>
-            {names[stage]} agent
+            <ClearContext
+              project={project}
+              agent={stage}
+              storyId={story.id}
+              lastMessageId={messages.at(-1)?.id}
+              busy={busy}
+              pending={running || !!outstanding.length}
+              act={act}
+              onCleared={() => {
+                sequence.current++;
+                setMessages([]);
+                setLoadError("");
+                if (drafts.get(key) === draft) drafts.delete(key);
+                setDraft("");
+                requestAnimationFrame(() =>
+                  composer.current?.focus({ preventScroll: true }),
+                );
+              }}
+            />
           </div>
           <button
             className="smallIcon"
@@ -450,7 +474,8 @@ export function StoryDetails({
             </button>
           </div>
         ))}
-        {!outstanding.length &&
+        {!!messages.length &&
+          !outstanding.length &&
           ["cancelled", "interrupted"].includes(
             runs.find((r) => r.agent === stage)?.state,
           ) && (

@@ -96,6 +96,12 @@ Tests include real browser checks and database-backed API tests. Configure a ded
 
 The recorded 0.3 verification had 26 passing automated tests plus a complete UI check with real Codex planning, three Passed steps, authorized evidence downloads and persisted results after reload. That UI check used a synthetic local form, not a live product regression. External identity-provider login and mobile/Unity execution remain unverified.
 
+## Conversation reset checks
+
+Run `npm run db:migrate` on the dedicated test database and `npm run build` first.
+Run `npx tsx --test tests/chat-context.test.ts tests/api.test.ts` to check request validation, permissions, stale/active requests and isolation across the full message history.
+Run `npx tsx --test tests/e2e/chat-context.test.ts` to check desktop and mobile sizing, failure recovery, draft and source reset, persistence and the prompt received by the controlled Codex fixture before and after clearing.
+
 ## AI Configuration E2E coverage
 
 `tests/e2e/ai-configuration.test.ts` covers each of the five agents independently.

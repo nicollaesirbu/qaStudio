@@ -543,6 +543,7 @@
 }
 .stories .agentHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   font-weight: 640;
@@ -1143,14 +1144,58 @@
   text-align: left;
   grid-template-columns: 1fr 1fr;
 }
-.stories .focus section {
+.stories .focus > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
   overflow-wrap: anywhere;
+}
+.stories .focus > section > :not(.exchange, .tcList) {
+  flex-shrink: 0;
+}
+@media (min-width: 1001px) {
+  .stories .expanded {
+    min-height: calc(100dvh - 24px);
+    grid-template-rows: auto 1fr;
+  }
+  .stories .focus {
+    contain: size;
+    min-height: 440px;
+  }
+}
+.stories .focus .storyChat .smallIcon {
+  flex: none;
+}
+.conversationHead {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.conversationHead h2 {
+  margin: 0;
+}
+.conversationHead .badge {
+  margin-left: auto;
+}
+.conversationHead .clearContext,
+.stories .clearContext {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #11674e;
+  background: #f2faf5;
+  border: 1px solid #c6dfd1;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.clearContext:enabled:hover {
+  background: #e2f4e9;
 }
 .stories .focus .tabs .active {
   background: none;
 }
 .stories .tcList {
-  max-height: 243px;
+  min-height: 0;
   overflow: auto;
 }
 .stories .tc small {
@@ -1180,7 +1225,8 @@
 }
 .exchange {
   margin: 14px 0;
-  max-height: 230px;
+  flex: 1;
+  min-height: 100px;
   overflow: auto;
 }
 .exchange p,
@@ -1222,6 +1268,7 @@
   font-size: 13px;
   padding: 4px 0;
   min-height: 45px;
+  max-height: 30dvh;
   resize: vertical;
 }
 .compose button {
@@ -1349,7 +1396,11 @@
   .stories .focus {
     grid-template-columns: 1fr;
   }
+  .stories .tcList {
+    max-height: 65dvh;
+  }
   .stories .focus > section + section {
+    height: max(390px, calc(100dvh - 24px));
     grid-row: 1;
     border: 0;
     border-bottom: 1px solid var(--line);

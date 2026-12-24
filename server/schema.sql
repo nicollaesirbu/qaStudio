@@ -92,6 +92,7 @@ CREATE INDEX IF NOT EXISTS native_analysis_queue ON native_analyses(state,create
 
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS needs_clarification boolean NOT NULL DEFAULT false;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS story_id text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 CREATE INDEX IF NOT EXISTS story_messages ON messages(user_id,project,agent,story_id,id DESC);
 CREATE INDEX IF NOT EXISTS story_cases ON cases(user_id,project,source_id);
 CREATE INDEX IF NOT EXISTS case_attempt_history ON attempts(case_id,functional_hash,created_at DESC);

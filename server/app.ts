@@ -1,4 +1,9 @@
 import { queueChatExecution, attachExecutions } from "./chat-execution";
+import {
+  activeConversation,
+  clearContext,
+  clearContextInput,
+} from "./chat-context";
 import { appVersion } from "../version";
 import { aiSettingsRoutes } from "./ai-settings";
 import { storyRoutes } from "./story-board";
@@ -215,12 +220,17 @@ export async function buildApp() {
       );
     },
   );
+  app.post("/api/projects/:project/messages/clear", async (req: any) => {
+    const input = clearContextInput.parse(req.body);
+    await membership(req, req.params.project, input.agent === "regression");
+    return clearContext(req.actor.id, req.params.project, input);
+  });
   app.get("/api/projects/:project/messages", async (req: any) => {
     await membership(req, req.params.project);
     const agent = z.enum(agents).parse(req.query.agent);
     if (agent === "regression") await membership(req, req.params.project, true);
     const messages = await query(
-      "SELECT * FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 AND story_id IS NOT DISTINCT FROM $4::text ORDER BY id DESC LIMIT 100",
+      `SELECT * FROM messages WHERE ${activeConversation} ORDER BY id DESC LIMIT 100`,
       [
         req.actor.id,
         req.params.project,

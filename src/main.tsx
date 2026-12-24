@@ -1,4 +1,5 @@
 import { appVersion } from "../version";
+import { ClearContext } from "./ClearContext";
 import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { AIConfiguration } from "./AIConfiguration";
 import { RegressionWorkspace } from "./RegressionWorkspace";
@@ -43,6 +44,8 @@ function App() {
     [sourceId, setSourceId] = useState(""),
     [steps, setSteps] = useState([{ action: "", data: "", expected: "" }]);
   const view = useRef("");
+  const contextRevision = useRef(0);
+  const generalComposer = useRef<HTMLTextAreaElement>(null);
   const storyDrafts = useRef(new Map<string, string>());
   view.current = project + "/" + agent + "/" + tab;
   const lead =
@@ -63,13 +66,14 @@ function App() {
     if (tab === "settings" || tab === "stories" || tab === "integrations")
       return;
     const scope = project + "/" + agent + "/" + tab;
+    const revision = contextRevision.current;
     const [ms, rs, ss, cs] = await Promise.all([
       api("/projects/" + project + "/messages?agent=" + agent),
       api("/projects/" + project + "/runs"),
       api("/projects/" + project + "/sources"),
       api("/projects/" + project + "/cases"),
     ]);
-    if (view.current !== scope) return;
+    if (view.current !== scope || revision !== contextRevision.current) return;
     setMessages(ms);
     setRuns(rs);
     setSources(ss);
@@ -683,8 +687,28 @@ function App() {
                 <RegressionWorkspace key={project} project={project} />
               )}
               <section className="panel conversation">
-                <div className="row">
+                <div className="row conversationHead">
                   <h2>Conversation</h2>
+                  <ClearContext
+                    project={project}
+                    agent={agent}
+                    lastMessageId={messages.at(-1)?.id}
+                    pending={current.some((r) =>
+                      ["queued", "running"].includes(r.state),
+                    )}
+                    busy={busy}
+                    act={action}
+                    onCleared={() => {
+                      if (view.current !== project + "/" + agent + "/workspace")
+                        return;
+                      contextRevision.current++;
+                      setMessages([]);
+                      setDraft("");
+                      setContextSource("");
+                      setSelected(null);
+                      generalComposer.current?.focus({ preventScroll: true });
+                    }}
+                  />
                   <span className="badge">{current.length} requests</span>
                 </div>
                 {messages.length ? (
@@ -756,6 +780,8 @@ function App() {
                   </label>
                   <textarea
                     id="message"
+                    ref={generalComposer}
+                    readOnly={busy}
                     placeholder="Describe the task for this agent…"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -766,6 +792,7 @@ function App() {
                     Attach a Flow source
                     <select
                       value={contextSource}
+                      disabled={busy}
                       onChange={(e) => setContextSource(e.target.value)}
                     >
                       <option value="">Conversation only</option>

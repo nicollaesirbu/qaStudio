@@ -4,6 +4,7 @@ import {
   saveAnalysisCases,
   type AnalysisResult,
 } from "./test-analysis";
+import { activeConversation } from "./chat-context";
 import { runConfigured } from "./ai-settings";
 import { storyRows } from "./story-board";
 import { automationTick, stopAutomation } from "./automation-worker";
@@ -142,8 +143,10 @@ export async function tick() {
   }, 1000);
   try {
     const history = await query(
-      "SELECT role,body FROM messages WHERE user_id=$1 AND project=$2 AND agent=$3 AND story_id IS NOT DISTINCT FROM $5::text AND role IN ('user','assistant') AND created_at < (SELECT created_at FROM runs WHERE id=$4) ORDER BY id DESC LIMIT 20",
-      [r.user_id, r.project, r.agent, r.id, r.request.storyId ?? null],
+      `SELECT role,body FROM messages WHERE ${activeConversation}
+       AND role IN ('user','assistant') AND created_at < (SELECT created_at FROM runs WHERE id=$5)
+       ORDER BY id DESC LIMIT 20`,
+      [r.user_id, r.project, r.agent, r.request.storyId ?? null, r.id],
     );
     const chronological = history
       .reverse()
