@@ -89,3 +89,36 @@
 .teamAccess [role="alert"] {
   color: #9c3621;
 }
+
+.codexGuide {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.codexGuide ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.5em;
+}
+.codexGuide li::marker {
+  font-weight: 700;
+  color: #145d44;
+}
+.codexGuide summary {
+  cursor: pointer;
+  color: #145d44;
+  font-weight: 600;
+}
+.codexGuide details[open] > ol {
+  margin: 12px 0;
+}
+.codexGuide .deviceCode {
+  display: inline-block;
+  padding: 4px 10px;
+  background: #e2f1e8;
+  border-radius: 6px;
+  font: 700 18px monospace;
+  user-select: all;
+}

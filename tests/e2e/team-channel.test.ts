@@ -110,7 +110,9 @@ test("The verified page can redeem an invitation, connect and chat when later HT
         await expect(page.getByRole("alert")).toContainText("Invalid or used");
         await invite.fill(list()[0].code!);
         await page.getByText("Join workspace").click();
-        await page.getByText("Connect Codex").click();
+        await page
+          .getByRole("button", { name: "Connect Codex", exact: true })
+          .click();
         await expect(page.getByText("Codex · Connected")).toBeVisible();
         await page.getByLabel("Message").fill("Test case");
         await page.getByText("Send message").click();

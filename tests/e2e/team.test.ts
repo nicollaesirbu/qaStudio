@@ -178,11 +178,50 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
         expect(intercepted).toBe(1);
       }
       await p.getByText("Join workspace").click();
-      await expect(p.getByText("Connect Codex")).toBeVisible();
+      const guide = p.getByRole("region", {
+        name: "Codex sign-in instructions",
+      });
+      await expect(guide).toContainText("ChatGPT Free with usage limits");
+      await expect(
+        guide.getByRole("link", { name: "ChatGPT" }),
+      ).toHaveAttribute("href", "https://chatgpt.com/");
+      await expect(guide).toContainText("Settings → Security");
+      await expect(guide.getByText("Codex · Connected")).toBeHidden();
+      await guide.getByText("How to finish signing in").click();
+      await expect(guide.getByText("Codex · Connected")).toBeVisible();
+      await expect(
+        guide.getByText("Never share your device code."),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          p.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        )
+        .toBe(true);
+      await guide.getByText("How to finish signing in").click();
+      await expect(
+        p.getByRole("button", { name: "Connect Codex", exact: true }),
+      ).toBeVisible();
     }
-    await page.getByText("Connect Codex").click();
+    await page
+      .getByRole("button", { name: "Connect Codex", exact: true })
+      .click();
+    await expect(page.getByText("ABCD-12345")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "OpenAI device sign-in" }),
+    ).toHaveAttribute("href", "https://auth.openai.com/codex/device");
+    await expect(page.getByText("Never share your device code.")).toBeVisible();
+    await expect(
+      page.getByText("approve the request", { exact: false }),
+    ).toBeVisible();
+    await page.reload();
     await expect(page.getByText("ABCD-12345")).toBeVisible();
     authorize();
+    await expect(
+      page.getByRole("region", { name: "Codex sign-in instructions" }),
+    ).toHaveCount(0);
+    await expect(page.getByText("ABCD-12345")).toHaveCount(0);
     await expect(page.getByText("Codex · Connected")).toBeVisible();
     await page.getByLabel("Message").fill("unique-story");
     await page.getByText("Send message").click();

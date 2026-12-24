@@ -1,3 +1,4 @@
+import { CodexSignInGuide } from "./CodexSignIn";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { names } from "./workspace";
@@ -157,10 +158,7 @@ function Team() {
             <div className="teamChoices">
               <div>
                 <h2>Codex</h2>
-                <p>
-                  Sign in with ChatGPT using a device code. Enable device code
-                  login in your account security settings first.
-                </p>
+                <CodexSignInGuide />
                 <button
                   disabled={busy || verify}
                   onClick={() => submit("connect", { provider: "codex" })}
@@ -210,20 +208,9 @@ function Team() {
                 {session.connected ? "Disconnect and erase chats" : "Cancel"}
               </button>
             </div>
-            {session.code && (
-              <p>
-                Open{" "}
-                <a
-                  href="https://auth.openai.com/codex/device"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  OpenAI device sign-in
-                </a>{" "}
-                and enter <strong>{session.code}</strong>. Never share this
-                code.
-              </p>
-            )}
+            {session.provider === "codex" &&
+              !session.connected &&
+              session.code && <CodexSignInGuide code={session.code} />}
           </>
         )}
         {session?.connected && (
