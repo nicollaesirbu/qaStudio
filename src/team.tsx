@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { api, names } from "./workspace";
+import { names } from "./workspace";
+import { teamApi, EmailVerificationRequired, MissingSession } from "./team-api";
 import { Brand } from "./Icons";
 import "./style.css";
 import "./stories.css";
@@ -19,6 +20,7 @@ type Session = {
 };
 function Team() {
   const [session, setSession] = useState<Session | null>();
+  const [verify, setVerify] = useState(false);
   const [error, setError] = useState("");
   const [agent, setAgent] = useState<Role>("analysis");
   const [draft, setDraft] = useState("");
@@ -29,42 +31,55 @@ function Team() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [messages?.length, agent, session?.pending]);
-  useEffect(() => {
-    let live = true;
-    const load = async () => {
-      const n = ++last.current;
-      try {
-        const data = await api("/session");
-        if (live && last.current === n) {
-          setSession(data);
-          setError("");
-        }
-      } catch (e: any) {
-        if (live && last.current === n) {
-          if (e.message === "Join with a fresh invitation.") {
-            setSession(null);
-            setDraft("");
-          } else setError("Connection interrupted. Reload to reconnect.");
-        }
+  async function checkAccess() {
+    const n = ++last.current;
+    try {
+      const data = await teamApi("session");
+      if (n !== last.current) return;
+      setSession(data);
+      setVerify(false);
+      setError("");
+    } catch (e) {
+      if (n !== last.current) return;
+      if (e instanceof MissingSession) {
+        setSession(null);
+        setVerify(false);
+        setError("");
+        setDraft("");
+      } else {
+        setVerify(true);
+        setError(
+          e instanceof EmailVerificationRequired
+            ? e.message
+            : "Connection interrupted. Check the tunnel and try again.",
+        );
       }
-    };
-    if (!busy && session === undefined) void load();
-    const id = !busy && session?.pending ? setInterval(load, 1300) : undefined;
+    }
+  }
+  useEffect(() => {
+    if (busy || verify) return;
+    if (session === undefined) void checkAccess();
+    const timer = session?.pending ? setTimeout(checkAccess, 1300) : undefined;
     return () => {
-      live = false;
-      clearInterval(id);
+      clearTimeout(timer);
+      last.current++;
     };
-  }, [busy, session === undefined, session?.pending]);
+  }, [busy, session, verify]);
   async function submit(path: string, body: object = {}) {
     last.current++;
     setBusy(true);
     setError("");
     try {
-      const data = await api("/" + path, body);
+      const data = await teamApi(path, body);
       setSession(path === "logout" ? null : data);
       if (["logout", "disconnect", "chat"].includes(path)) setDraft("");
     } catch (e: any) {
-      setError(e.message);
+      setVerify(e instanceof EmailVerificationRequired);
+      setError(
+        e instanceof TypeError
+          ? "Connection interrupted. Check the tunnel and try again."
+          : e.message,
+      );
     } finally {
       setBusy(false);
     }
@@ -76,7 +91,7 @@ function Team() {
         {session && (
           <>
             <span>{session.email}</span>
-            <button disabled={busy} onClick={() => submit("logout")}>
+            <button disabled={busy || verify} onClick={() => submit("logout")}>
               Sign out
             </button>
           </>
@@ -91,6 +106,16 @@ function Team() {
         </p>
         {(error || session?.error) && (
           <p role="alert">{error || session?.error}</p>
+        )}
+        {verify && (
+          <div className="teamBar">
+            <a href="/" target="_blank" rel="noopener noreferrer">
+              Verify email in a new tab
+            </a>
+            <button type="button" onClick={() => void checkAccess()}>
+              Check access
+            </button>
+          </div>
         )}
         {session === null && (
           <form
@@ -115,7 +140,7 @@ function Team() {
               Use the one-time invitation from the owner after Cloudflare
               verifies your email.
             </p>
-            <button disabled={busy}>Join workspace</button>
+            <button disabled={busy || verify}>Join workspace</button>
           </form>
         )}
         {session && !session.provider && (
@@ -133,7 +158,7 @@ function Team() {
                   login in your account security settings first.
                 </p>
                 <button
-                  disabled={busy}
+                  disabled={busy || verify}
                   onClick={() => submit("connect", { provider: "codex" })}
                 >
                   Connect Codex
@@ -162,7 +187,7 @@ function Team() {
                     placeholder="sk-ant-api…"
                   />
                 </label>
-                <button disabled={busy}>Connect Claude</button>
+                <button disabled={busy || verify}>Connect Claude</button>
               </form>
             </div>
           </>
@@ -174,7 +199,10 @@ function Team() {
                 {session.provider === "codex" ? "Codex" : "Claude API"} ·{" "}
                 {session.connected ? "Connected" : "Connecting…"}
               </strong>
-              <button disabled={busy} onClick={() => submit("disconnect")}>
+              <button
+                disabled={busy || verify}
+                onClick={() => submit("disconnect")}
+              >
                 {session.connected ? "Disconnect and erase chats" : "Cancel"}
               </button>
             </div>
@@ -200,7 +228,7 @@ function Team() {
               {(Object.keys(roles) as Role[]).map((role) => (
                 <button
                   key={role}
-                  disabled={busy || session.pending}
+                  disabled={busy || verify || session.pending}
                   aria-pressed={agent === role}
                   onClick={() => {
                     setAgent(role);
@@ -238,12 +266,16 @@ function Team() {
                 />
               </label>
               <div className="teamBar">
-                <button disabled={busy || session.pending || !draft.trim()}>
+                <button
+                  disabled={busy || verify || session.pending || !draft.trim()}
+                >
                   Send message
                 </button>
                 <button
                   type="button"
-                  disabled={busy || session.pending || !messages?.length}
+                  disabled={
+                    busy || verify || session.pending || !messages?.length
+                  }
                   onClick={() => submit("clear", { agent })}
                 >
                   Clear context

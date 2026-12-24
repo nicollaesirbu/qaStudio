@@ -13,6 +13,18 @@ async function forward(page: Page, local: string) {
   await page.route(site + "/**", async (route) => {
     const req = route.request();
     const headers = await req.allHeaders();
+    // A browser must send its same-origin referrer even under the portal's no-referrer default.
+    if (
+      req.method() === "POST" &&
+      (headers.referer !== site + "/" || headers.origin !== site)
+    ) {
+      await route.fulfill({
+        status: 401,
+        contentType: "text/plain",
+        body: "Unauthorized\n",
+      });
+      return;
+    }
     const response = await new Promise<{
       status: number;
       headers: Record<string, string>;
@@ -131,6 +143,35 @@ test("Owner starts and revokes a private pilot. Two testers authorize different 
       await p.getByText("Join workspace").click();
       await expect(p.getByRole("alert")).toContainText("Invalid");
       await invite.fill(code);
+      if (p === page) {
+        let intercepted = 0;
+        await p.route(
+          site + "/api/join",
+          async (route) => {
+            intercepted++;
+            await route.fulfill({
+              status: 401,
+              contentType: "text/plain; charset=utf-8",
+              body: "Unauthorized\n",
+            });
+          },
+          { times: 1 },
+        );
+        await p.getByText("Join workspace").click();
+        await expect(p.getByRole("alert")).toContainText(
+          "Cloudflare could not verify",
+        );
+        await expect(p.getByText("Join workspace")).toBeDisabled();
+        await expect(
+          p.getByRole("link", { name: "Verify email in a new tab" }),
+        ).toHaveAttribute("href", "/");
+        await expect(invite).toHaveValue(code);
+        await p.getByRole("button", { name: "Check access" }).click();
+        await expect(p.getByText("Join workspace")).toBeEnabled();
+        await expect(p.getByRole("alert")).toHaveCount(0);
+        await expect(invite).toHaveValue(code);
+        expect(intercepted).toBe(1);
+      }
       await p.getByText("Join workspace").click();
       await expect(p.getByText("Connect Codex")).toBeVisible();
     }

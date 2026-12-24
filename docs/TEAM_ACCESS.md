@@ -20,6 +20,10 @@ After the Cloudflare email check, enter the invited email and QA Studio code. Ch
 
 Select Test Analysis, Test Executor, Test Automation, Regression Runner or Failure Analysis. Supply the text to review. Keep credentials and private data out of prompts. Replies are advisory. This listener cannot import Flow data, open saved stories, execute tests, access files, launch builds, or publish results. Conversations are separate per session and agent. The last ten exchanges are displayed and up to four previous exchanges are included in each prompt. Reloading preserves the session. **Clear context** erases one conversation. **Disconnect and erase chats** removes all conversations and lets you switch provider. **Sign out** ends access and requires a fresh invitation to return.
 
+### If Cloudflare asks for verification again
+
+Keep the original tab open. Select **Verify email in a new tab** and complete any email challenge in the same browser profile with cookies enabled. Return to the original tab and select **Check access**. The browser retains the invitation fields in the open form. Select **Join workspace** once it becomes available. Verification checks only read session state and never replay a submission. If the application reports **Invalid or used invitation**, check the invited address and the QA Studio invitation code separately from the Cloudflare email PIN.
+
 ## Trust and verification
 
 The host and Cloudflare handle the HTTPS request data. Use a trusted Mac. The host operator has operating-system access to credentials. The temporary Codex login uses a dedicated private directory under `.local/team-codex/api-<pid>` with a separate HOME and CODEX_HOME. The CLI runs in read-only mode with tools restricted. Claude keys, chats, sessions and invitations are held in API memory. Provider credentials are never sent to the owner UI. Disconnect, sign-out and normal shutdown abort active requests and remove temporary logins. After a crash, restart the API to clean up abandoned login directories. Exclude this directory from backups. Local cleanup does not revoke provider-side authorizations. Use the provider's account controls for revocation.

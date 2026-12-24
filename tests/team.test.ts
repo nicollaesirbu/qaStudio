@@ -277,3 +277,75 @@ test("A Quick Tunnel becomes usable only after the Cloudflare email challenge re
       /No email challenge/,
     );
 });
+
+import {
+  teamApi,
+  EmailVerificationRequired,
+  MissingSession,
+} from "../src/team-api";
+
+test("Team requests keep same-origin credentials and referrers and never follow an email verification redirect", async () => {
+  let calls = 0;
+  const send: typeof fetch = async (path, opts) => {
+    calls++;
+    assert.equal(path, "/api/join");
+    assert.equal(opts?.credentials, "same-origin");
+    assert.equal(opts?.referrer, "/");
+    assert.equal(opts?.referrerPolicy, "same-origin");
+    assert.equal(opts?.redirect, "manual");
+    assert.equal(opts?.method, "POST");
+    return Response.redirect("https://login.trycloudflare.com/authorize", 302);
+  };
+  await assert.rejects(
+    teamApi("join", { code: "test-only" }, send),
+    EmailVerificationRequired,
+  );
+  assert.equal(calls, 1);
+});
+test("Cloudflare text errors and HTML are separate from rejected invitations or missing sessions", async () => {
+  for (const response of [
+    new Response("Unauthorized\n", { status: 401 }),
+    new Response("Forbidden", { status: 403 }),
+    new Response("<html>Sign in</html>", {
+      headers: { "content-type": "text/html" },
+    }),
+    { type: "opaqueredirect", status: 0, headers: new Headers() } as Response,
+  ]) {
+    await assert.rejects(
+      teamApi("session", undefined, async () => response),
+      EmailVerificationRequired,
+    );
+  }
+  await assert.rejects(
+    teamApi("join", {}, async () =>
+      Response.json({ error: "Invalid or used invitation." }, { status: 401 }),
+    ),
+    /^Error: Invalid or used invitation\.$/,
+  );
+  await assert.rejects(
+    teamApi("session", undefined, async () =>
+      Response.json(
+        { error: "Join with a fresh invitation." },
+        { status: 401 },
+      ),
+    ),
+    MissingSession,
+  );
+  for (const response of [
+    new Response("private proxy body", { status: 502 }),
+    new Response("not json", {
+      headers: { "content-type": "application/json" },
+    }),
+  ]) {
+    await assert.rejects(
+      teamApi("session", undefined, async () => response),
+      /^Error: The workspace did not return a valid response/,
+    );
+  }
+  assert.deepEqual(
+    await teamApi("session", undefined, async () =>
+      Response.json({ connected: true }),
+    ),
+    { connected: true },
+  );
+});
