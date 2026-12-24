@@ -1,3 +1,4 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -428,6 +429,7 @@ export function Regression({ project }: { project: string }) {
             Status: {detail.analysis_state}. Analysis runs after automatic
             reruns finish and does not change test verdicts.
           </p>
+          <AIConfigurationBadge value={detail.ai_configuration} />
           {detail.analysis && (
             <div className="message assistant">
               <div className="markdown">

@@ -1,3 +1,4 @@
+import { runConfigured } from "./ai-settings";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import type { PoolClient } from "pg";
@@ -72,7 +73,15 @@ export async function recoverNativeAnalyses() {
   );
 }
 export async function nativeAnalysisTick(
-  deps = { status: codexStatus, run: runCodex },
+  deps: { status: typeof codexStatus; run: typeof runCodex } = {
+    status: codexStatus,
+    run: (
+      prompt: string,
+      signal: AbortSignal,
+      command?: string,
+      images: string[] = [],
+    ) => runConfigured(prompt, signal, "failure", images),
+  },
 ) {
   const c = await db.connect();
   let job: any;
@@ -171,6 +180,10 @@ export async function nativeAnalysisTick(
       undefined,
       imagePaths,
     );
+    await query("UPDATE native_analyses SET ai_configuration=$2 WHERE id=$1", [
+      job.id,
+      answer.configuration ?? null,
+    ]);
     const result = validateNativeAnalysis(answer.text, input);
     if (controller.signal.aborted || !(await allowed()))
       throw Error("Analysis cancelled, access revoked or execution changed.");

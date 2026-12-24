@@ -1,7 +1,8 @@
+import { runConfigured } from "./ai-settings";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { query, db } from "./db";
-import { codexStatus, runCodex } from "./codex";
+import { codexStatus } from "./codex";
 import { loadAutomationSource } from "./automation-routes";
 import {
   canonical,
@@ -213,9 +214,14 @@ export async function automationTick() {
     if (job.state === "queued") {
       if (!(await codexStatus(job.user_id)).available)
         throw Error("Codex CLI is not connected.");
-      const answer = await runCodex(
+      const answer = await runConfigured(
         recommendationPrompt(source.execution),
         abort.signal,
+        "automation",
+      );
+      await query(
+        "UPDATE automation_jobs SET ai_configuration=$2 WHERE id=$1",
+        [job.id, answer.configuration ?? null],
       );
       let recommendation;
       try {

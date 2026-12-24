@@ -1,3 +1,4 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
 export function NativeAnalysis({
   detail,
   busy,
@@ -73,6 +74,7 @@ export function NativeAnalysis({
             {a.state} · through attempt {a.revision}
             {a.revision !== revision ? " · Outdated execution revision" : ""}
           </summary>
+          <AIConfigurationBadge value={a.ai_configuration} />
           <p>
             {new Date(a.created_at).toLocaleString()} · Analysis ID: {a.id}
           </p>
@@ -150,6 +152,7 @@ export function NativeAnalysis({
           {a.input && (
             <details>
               <summary>Evidence included and unavailable</summary>
+              <AIConfigurationBadge value={a.ai_configuration} />
               <ul>
                 {a.input.sources
                   .filter((s: any) => s.kind === "evidence")
@@ -161,6 +164,7 @@ export function NativeAnalysis({
               </ul>
               <details>
                 <summary>Text excerpts supplied to AI</summary>
+                <AIConfigurationBadge value={a.ai_configuration} />
                 {a.input.logs.map((l: any) => (
                   <div key={l.reference}>
                     <p>

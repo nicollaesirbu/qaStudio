@@ -1,6 +1,7 @@
+import { runConfigured } from "./ai-settings";
 import { savedBrowserAuth } from "./browser-auth";
 import { db, query } from "./db";
-import { codexStatus, runCodex } from "./codex";
+import { codexStatus } from "./codex";
 import { validatePlan } from "./execution-plan";
 import {
   openBrowser,
@@ -101,9 +102,14 @@ export async function executionTick() {
       } finally {
         await browser.close();
       }
-      const answer = await runCodex(
+      const answer = await runConfigured(
         plannerPrompt(r.snapshot, dom, r.target),
         abort.signal,
+        "executor",
+      );
+      await query(
+        "UPDATE browser_executions SET ai_configuration=$2 WHERE id=$1",
+        [r.id, answer.configuration ?? null],
       );
       let plan;
       try {

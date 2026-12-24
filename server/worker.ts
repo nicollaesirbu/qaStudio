@@ -1,10 +1,11 @@
+import { runConfigured } from "./ai-settings";
 import { storyRows } from "./story-board";
 import { automationTick, stopAutomation } from "./automation-worker";
 import { executionTick, stopExecution } from "./execution-worker";
 import { db, query } from "./db";
 import { flowRead } from "./flow";
 import { blockers, mayRun } from "./domain";
-import { codexStatus, promptFor, runCodex, linkedFlowSources } from "./codex";
+import { codexStatus, promptFor, linkedFlowSources } from "./codex";
 let shutdownController: AbortController | undefined;
 export async function tick() {
   const c = await db.connect();
@@ -51,7 +52,12 @@ export async function tick() {
     );
     return !!m && mayRun(m.role, r.agent);
   };
-  async function finish(state: string, text: string, usage: unknown = null) {
+  async function finish(
+    state: string,
+    text: string,
+    usage: unknown = null,
+    configuration: unknown = null,
+  ) {
     const c = await db.connect();
     try {
       await c.query("BEGIN");
@@ -70,7 +76,7 @@ export async function tick() {
           },
         ]);
         await c.query(
-          "INSERT INTO messages(user_id,project,agent,role,body,story_id) VALUES($1,$2,$3,$4,$5,$6)",
+          "INSERT INTO messages(user_id,project,agent,role,body,story_id,ai_configuration) VALUES($1,$2,$3,$4,$5,$6,$7)",
           [
             r.user_id,
             r.project,
@@ -78,6 +84,7 @@ export async function tick() {
             state === "completed" ? "assistant" : "system",
             text,
             r.request.storyId ?? null,
+            configuration,
           ],
         );
       }
@@ -257,13 +264,24 @@ export async function tick() {
         { sources: sources.map((s) => ({ id: s.id, revision: s.revision })) },
       ]);
     }
-    const answer = await runCodex(
+    const answer = await runConfigured(
       promptFor(r.agent, chronological),
       abort.signal,
+      r.agent,
     );
+    await query("UPDATE runs SET ai_configuration=$2 WHERE id=$1", [
+      r.id,
+      answer.configuration ?? null,
+    ]);
     if (!(await allowed()))
       await finish("blocked", "Access was revoked during the request.");
-    else await finish("completed", answer.text, answer.usage);
+    else
+      await finish(
+        "completed",
+        answer.text,
+        answer.usage,
+        answer.configuration,
+      );
   } catch (e: any) {
     await finish(abort.signal.aborted ? "cancelled" : "failed", e.message);
   } finally {

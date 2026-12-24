@@ -1,3 +1,4 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useEffect, useState } from "react";
 async function call(path: string, body?: unknown) {
   const r = await fetch("/api" + path, {
@@ -194,6 +195,7 @@ export function Executor({
         <button disabled={busy || !caseId}>Prepare with Codex</button>
       </form>
       {!cases.length && <p>Create a test case in Sources &amp; cases first.</p>}
+      <AIConfigurationBadge value={current.ai_configuration} />
       <h3>Execution history</h3>
       {rows.length === 0 && <p>No browser executions yet.</p>}
       {rows.map((r) => (
@@ -217,6 +219,7 @@ export function Executor({
       ))}
       {current && (
         <div className="execution-detail" aria-live="polite">
+          <AIConfigurationBadge value={current.ai_configuration} />
           <h3>Execution {current.id.slice(0, 8)}</h3>
           <p>
             {current.state} / {current.verdict || "No verdict yet"} /{" "}

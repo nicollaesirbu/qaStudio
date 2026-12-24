@@ -631,3 +631,54 @@ li {
 .native-analysis .analysis-summary {
   white-space: pre-wrap;
 }
+
+.aiSettings {
+  overflow-y: auto;
+}
+.aiSettings > p {
+  max-width: 900px;
+  color: #52645a;
+}
+.aiRow {
+  border: 1px solid #cbdcd0;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 18px 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  max-width: 920px;
+  background: #fff;
+}
+.aiRow legend {
+  font-weight: 600;
+  padding: 0 8px;
+}
+.aiRow label {
+  display: grid;
+  gap: 8px;
+}
+.aiRow small {
+  grid-column: 1 / -1;
+}
+.aiInvalid {
+  color: #a53020;
+}
+.aiActions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.aiHistory {
+  overflow-x: auto;
+}
+.aiHistory td,
+.aiHistory th {
+  padding: 12px;
+  text-align: left;
+}
+@media (max-width: 700px) {
+  .aiRow {
+    grid-template-columns: 1fr;
+  }
+}

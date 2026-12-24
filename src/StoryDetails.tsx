@@ -1,3 +1,4 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icons";
 import { api, names } from "./workspace";
@@ -321,6 +322,7 @@ export function StoryDetails({
                       ? "Codex"
                       : "Status"}
                 </small>
+                <AIConfigurationBadge value={m.ai_configuration} />
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   components={{

@@ -98,3 +98,12 @@ CREATE INDEX IF NOT EXISTS case_attempt_history ON attempts(case_id,functional_h
 CREATE INDEX IF NOT EXISTS case_execution_history ON browser_executions(case_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS case_automation_history ON automation_jobs(case_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS active_story_requests ON runs(user_id,project) WHERE state IN ('running','queued') AND request ? 'storyId';
+
+CREATE TABLE IF NOT EXISTS ai_settings(user_id text PRIMARY KEY REFERENCES users(id), config jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS ai_invocations(id bigserial PRIMARY KEY, agent text NOT NULL, model text NOT NULL, effort text NOT NULL, state text NOT NULL DEFAULT 'running', created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+ALTER TABLE browser_executions ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+ALTER TABLE automation_jobs ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+ALTER TABLE regression_runs ADD COLUMN IF NOT EXISTS ai_configuration jsonb;
+ALTER TABLE native_analyses ADD COLUMN IF NOT EXISTS ai_configuration jsonb;

@@ -112,7 +112,6 @@ The launcher manages `.local/mobile.pid` and `.local/mobile.log`; use `npm run m
 
 Stop the mobile service before running tests that seed worker queues in the same database; use a separate database in CI. Resume is explicit, bound to the saved configuration/checkpoint, and never removes framework leases. Device checks do not start the game or install WDA. Mobile preparation has been live-checked at the toolchain/device-inspection level; a real new Android/signed-iOS build and native regression have not been certified by the QA Studio integration tests.
 
-
 ## Native regression execution (0.7)
 
 Run migration and build before restarting the API. `npm run local` also manages `.local/native.pid` / `.local/native.log`; `npm run native-worker` is the standalone equivalent. The process has independent Android/iOS lanes. Stop all launcher-managed workers before tests that create queue fixtures in the same database, then restart them; CI should use an isolated database.
@@ -121,7 +120,6 @@ Native imported evidence is stored in `.local/native-evidence/<run UUID>/<attemp
 
 Read [Native regression](NATIVE_REGRESSION.md) before starting FreshRun. Real device/build acceptance requires a prepared release, connected device and the reviewed destructive reset; synthetic application checks do not certify those external prerequisites.
 
-
 ## Native AI failure analysis (0.8)
 
 Apply `npm run db:migrate` and rebuild before restarting the API and native service. There is no new provider credential: the feature uses the existing local owner's signed-in Codex CLI connection (`CODEX_LOCAL_ENABLED=true`). The native service now has an independent AI lane alongside Android and iOS lanes. If CLI access is unavailable, analysis is saved as Unavailable with no API fallback or automatic request replay.
@@ -129,3 +127,9 @@ Apply `npm run db:migrate` and rebuild before restarting the API and native serv
 `native_analyses` contains snapshots, redacted context, validated output, references and numeric usage. Temporary image copies under `.local/native-analysis/<analysis UUID>/` are removed when a worker finishes or fails normally; a hard process crash may leave orphan staging directories for operator cleanup after checking no analysis process is using them. Original imported evidence is unchanged. Back up PostgreSQL and `.local/native-evidence` together.
 
 See [AI failure analysis](NATIVE_FAILURE_ANALYSIS.md) for context limits, retries and status handling. Stop all managed workers before integration tests that seed queues in the local database. The synthetic live UI check used the actual Codex CLI twice; model output was validated but was not treated as proof of a game defect.
+
+## AI Configuration verification
+
+The Settings page stores owner-wide defaults and per-agent overrides in `ai_settings`. `ai_invocations` records each configured provider call without prompts or answers. Execution and message records have nullable `ai_configuration` metadata. Existing records retain their original content. Default selection remains inherited until the owner saves an override.
+
+This change was checked with 81 automated tests against a temporary isolated database, a production build, a dependency audit, browser save/reload verification and a real Codex response using the resolved model and reasoning arguments. The browser check restored the original settings. These checks verify the AI configuration feature and do not constitute a product or device regression.

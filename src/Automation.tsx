@@ -1,3 +1,4 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
 import { useState, useEffect } from "react";
 async function api(path: string, body?: unknown) {
   const r = await fetch("/api" + path, {
@@ -199,6 +200,7 @@ export function Automation({ project }: { project: string }) {
         all evidence files. Generated code preserves the reviewed assertions.
         Screenshots, credentials and browser sessions are not copied into Git.
       </p>
+      <AIConfigurationBadge value={current.ai_configuration} />
       <h3>Automation history</h3>
       {jobs.map((j) => (
         <button
@@ -226,6 +228,7 @@ export function Automation({ project }: { project: string }) {
       ))}
       {current && (
         <div className="execution-detail" aria-live="polite">
+          <AIConfigurationBadge value={current.ai_configuration} />
           <h3>Automation {current.id.slice(0, 8)}</h3>
           <p>
             {current.state} / {current.branch || "Branch not created yet"}

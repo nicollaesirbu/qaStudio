@@ -1,3 +1,4 @@
+import { aiSettingsRoutes } from "./ai-settings";
 import { storyRoutes } from "./story-board";
 import { nativeRoutes } from "./native-routes";
 import { mobileRoutes } from "./mobile-routes";
@@ -76,6 +77,7 @@ export async function buildApp() {
           : err.message,
     });
   });
+  aiSettingsRoutes(app);
   function reject(status: number, message: string): never {
     throw Object.assign(Error(message), { statusCode: status });
   }

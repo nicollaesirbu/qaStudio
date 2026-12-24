@@ -49,6 +49,7 @@ export async function codexStatus(userId: string) {
   }
 }
 export type CodexAnswer = {
+  configuration?: { model: string; effort: string };
   text: string;
   usage: Record<string, number> | null;
 };
@@ -70,6 +71,7 @@ export async function runCodex(
   signal: AbortSignal,
   command = executable(),
   images: string[] = [],
+  configuration?: { model: string; effort: string },
 ): Promise<CodexAnswer> {
   const cwd = resolve(".local/codex-chat");
   await mkdir(cwd, { recursive: true, mode: 0o700 });
@@ -91,6 +93,8 @@ export async function runCodex(
     "-C",
     cwd,
   ];
+  if (configuration)
+    args.push("--model", configuration.model, "--effort", configuration.effort);
   for (const feature of [
     "shell_tool",
     "unified_exec",

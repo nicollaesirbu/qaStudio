@@ -1,3 +1,5 @@
+import { AIConfigurationBadge } from "./AIConfigurationBadge";
+import { AIConfiguration } from "./AIConfiguration";
 import { RegressionWorkspace } from "./RegressionWorkspace";
 import { Automation } from "./Automation";
 import { Executor } from "./Executor";
@@ -57,7 +59,8 @@ function App() {
     return m;
   }
   async function refresh() {
-    if (tab === "stories" || tab === "integrations") return;
+    if (tab === "settings" || tab === "stories" || tab === "integrations")
+      return;
     const scope = project + "/" + agent + "/" + tab;
     const [ms, rs, ss, cs] = await Promise.all([
       api("/projects/" + project + "/messages?agent=" + agent),
@@ -311,6 +314,14 @@ function App() {
             <Icon name="link" />
             Connections
           </button>
+          {me.user.id === "owner" && (
+            <button
+              className={tab === "settings" ? "active" : ""}
+              onClick={() => setTab("settings")}
+            >
+              Settings
+            </button>
+          )}
         </nav>
         <small>AGENT TOOLS</small>
         <nav>
@@ -365,7 +376,9 @@ function App() {
           </button>
         </footer>
       </aside>
-      {tab === "stories" ? (
+      {tab === "settings" ? (
+        <AIConfiguration />
+      ) : tab === "stories" ? (
         <StoryBoard
           key={project}
           drafts={storyDrafts.current}
@@ -684,6 +697,7 @@ function App() {
                             : "CONNECTION STATUS"}{" "}
                         / {new Date(m.created_at).toLocaleTimeString()}
                       </small>
+                      <AIConfigurationBadge value={m.ai_configuration} />
                       {m.role === "assistant" ? (
                         <div className="markdown">
                           <ReactMarkdown

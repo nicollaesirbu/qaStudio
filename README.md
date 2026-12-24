@@ -68,7 +68,7 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 | Flow Test Management  | Local drafts only                                          | Supported contract for cases, ordered steps, versions and writes   |
 | Test Executor         | Reviewed browser plans and step evidence                   | Flow Test Management sync, advanced browser flows and AltTester    |
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
-| Regression Runner     | Managed web and prepared native runs, evidence and reruns         | Approved Flow reporting and broader native adapters     |
+| Regression Runner     | Managed web and prepared native runs, evidence and reruns  | Approved Flow reporting and broader native adapters                |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
 | Team deployment       | Not enabled                                                | Google client, invitations, personal connections and HTTPS         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
@@ -85,6 +85,16 @@ Coverage includes authentication, origin enforcement, roles, cross-user isolatio
 ## Secrets and deployment limits
 
 `.env` and `.local/` remain outside Git, including the access key, database and model cache. Do not publish imported source content or raw conversations without review. The dedicated local database currently uses its schema owner. A restricted database runtime role and row-level security remain necessary before team rollout.
+
+## AI configuration
+
+Open **Settings → AI Configuration** as the local owner. Choose a global model and reasoning effort, then optionally override either value for Test Analysis, Test Executor, Test Automation, Regression Runner or Failure Analysis. Settings apply across projects and persist in PostgreSQL. All agents initially inherit the Codex model default and that model's default reasoning effort.
+
+The model catalog comes from the signed-in CLI's `model/list` protocol, including supported reasoning levels. Save validates every effective model and effort combination. Unsupported or unavailable selections block the request with an actionable error. Changes apply at the next AI invocation, including jobs already queued; an active invocation retains its resolved settings. Failure Analysis covers web and native regression analysis. Regression Runner controls its conversational assistant.
+
+The adapter passes explicit `--model` and `--effort` values to the existing restricted CLI process. Recent AI requests record their selected model, reasoning effort and provider completion state. That state describes the AI response, not the test verdict. Completed conversations and execution/analysis details also display the configuration. Earlier records remain without model metadata. Settings and catalog access remain owner-only, matching the existing connection boundary.
+
+After updating an existing installation, run `npm run db:migrate`, `npm run build` and restart managed services when no jobs are active. Model discovery uses the installed Codex app-server over local stdio and does not start a conversation. See the [official app-server protocol](https://developers.openai.com/codex/app-server/).
 
 ## Codex CLI integration
 

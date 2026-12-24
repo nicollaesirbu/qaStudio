@@ -47,7 +47,7 @@ export function nativeRoutes(
       ...run,
       attempts,
       analyses: await query(
-        "SELECT id,trigger,revision,state,input,result,usage,reason,created_at,finished_at FROM native_analyses WHERE run_id=$1 ORDER BY created_at DESC LIMIT 20",
+        "SELECT id,trigger,revision,state,input,result,usage,reason,ai_configuration,created_at,finished_at FROM native_analyses WHERE run_id=$1 ORDER BY created_at DESC LIMIT 20",
         [run.id],
       ),
       ...nativeAggregate(attempts),
