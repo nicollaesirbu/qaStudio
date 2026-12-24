@@ -42,6 +42,8 @@ export async function teamApi(path: string, body?: object, request = fetch) {
       "The workspace did not return a valid response. Check the tunnel connection and try again.",
     );
   if (!response.ok) {
+    if (response.status === 401 && data.error === "Sign in with Google.")
+      throw new MissingSession(data.error);
     if (
       response.status === 401 &&
       path === "session" &&

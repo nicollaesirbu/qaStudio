@@ -1,3 +1,4 @@
+import { domain, type GoogleTeam } from "./team-google";
 import { members, policy, saveMember } from "./team-policy";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
@@ -112,6 +113,7 @@ export function teamAccess(
   launch = launchTunnel,
   factory?: ProviderFactory,
   flowRequest = fetch,
+  google?: GoogleTeam,
 ) {
   type Share = {
     url: string;
@@ -160,13 +162,26 @@ export function teamAccess(
     const { email, grants } = z
       .strictObject({ email: z.string(), grants: policy })
       .parse(req.body);
-    await saveMember(inviteList.parse([email])[0], grants);
+    const address = inviteList.parse([email])[0];
+    if (google && !address.endsWith("@" + domain))
+      throw Object.assign(Error("Use an @avantajprim.com email."), {
+        statusCode: 400,
+      });
+    await saveMember(address, grants);
     return members();
   });
   app.get("/api/settings/team", async (req) => {
     onlyOwner(req);
+    if (google)
+      return {
+        state: "google",
+        url: google.origin,
+        invitations: [],
+        problem: "",
+      };
     return view();
   });
+  if (google) return;
   app.post("/api/settings/team/stop", async (req) => {
     onlyOwner(req);
     await stop();

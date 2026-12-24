@@ -1,3 +1,4 @@
+import { domain, type GoogleTeam } from "./team-google";
 import { internalActor } from "./team-workspace";
 import {
   isMember,
@@ -50,6 +51,7 @@ declare module "fastify" {
 }
 export async function buildApp(
   team: {
+    google?: GoogleTeam;
     launch?: Parameters<typeof teamAccess>[1];
     provider?: Parameters<typeof teamAccess>[2];
     flowRequest?: typeof fetch;
@@ -106,7 +108,7 @@ export async function buildApp(
           : err.message,
     });
   });
-  teamAccess(app, team.launch, team.provider, team.flowRequest);
+  teamAccess(app, team.launch, team.provider, team.flowRequest, team.google);
   aiSettingsRoutes(app);
   function reject(status: number, message: string): never {
     throw Object.assign(Error(message), { statusCode: status });
@@ -147,7 +149,8 @@ export async function buildApp(
     return { ok: true };
   }
   app.get("/api/config", async () => ({
-    googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+    googleClientId: team.google ? null : process.env.GOOGLE_CLIENT_ID || null,
+    teamOrigin: team.google?.origin,
     localAccess: !!process.env.LOCAL_ACCESS_TOKEN,
     version: appVersion,
   }));
@@ -167,7 +170,7 @@ export async function buildApp(
     return session(reply, "owner");
   });
   app.post("/api/auth/google", async (req, reply) => {
-    if (!process.env.GOOGLE_CLIENT_ID)
+    if (team.google || !process.env.GOOGLE_CLIENT_ID)
       reject(503, "Google sign-in is not configured");
     const { credential } = z
       .object({ credential: z.string().max(10000) })
@@ -177,7 +180,12 @@ export async function buildApp(
       audience: process.env.GOOGLE_CLIENT_ID,
     });
     const p = ticket.getPayload();
-    if (!p?.email_verified || !p.email || !p.sub)
+    if (
+      p?.email_verified !== true ||
+      p.hd !== domain ||
+      !p.email?.toLowerCase().endsWith("@" + domain) ||
+      !p.sub
+    )
       reject(401, "Verified Google account required");
     const [u] = await query("SELECT * FROM users WHERE email=$1 AND active", [
       p!.email,

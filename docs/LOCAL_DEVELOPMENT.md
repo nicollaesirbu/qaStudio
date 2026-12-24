@@ -21,6 +21,8 @@ Before migration, edit the generated `.env` locally:
 | -------------------------- | --------------------------------------------------------------------- |
 | `OWNER_EMAIL`              | Local owner identity; replace the bootstrap placeholder               |
 | `OWNER_NAME`               | Optional display name used when creating the owner                    |
+| `TEAM_ORIGIN` | Optional exact HTTPS origin for [Google team access](TEAM_ACCESS.md#google-workspace) on 127.0.0.1:4311 |
+| `GOOGLE_CLIENT_ID` | Public Web client ID for the approved origin |
 | `APP_ORIGIN`               | Exact browser origin; built local app uses `http://127.0.0.1:4310`    |
 | `DATABASE_URL`             | Dedicated local database; generated credentials must remain private   |
 | `LOCAL_ACCESS_TOKEN`       | Generated owner access key; never commit it                           |

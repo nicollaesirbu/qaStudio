@@ -114,3 +114,10 @@ CREATE TABLE IF NOT EXISTS team_accounts(
  user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  grants jsonb NOT NULL, socket_path text, connected_at timestamptz
 );
+
+-- Only a digest of the Google team browser cookie survives an API restart.
+CREATE TABLE IF NOT EXISTS team_google_sessions(
+ user_id text PRIMARY KEY REFERENCES team_accounts(user_id) ON DELETE CASCADE,
+ digest text UNIQUE NOT NULL, subject text NOT NULL, email text NOT NULL,
+ origin text NOT NULL, audience text NOT NULL, expires_at timestamptz NOT NULL
+);

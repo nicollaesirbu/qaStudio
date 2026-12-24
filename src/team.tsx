@@ -1,3 +1,4 @@
+import { TeamGoogleLogin } from "./TeamGoogleLogin";
 import { App } from "./main";
 import { installTeamChannel } from "./workspace";
 import { CodexSignInGuide } from "./CodexSignIn";
@@ -5,7 +6,11 @@ import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { teamConnection, type ChannelStatus } from "./team-channel";
-import { EmailVerificationRequired, MissingSession } from "./team-api";
+import {
+  EmailVerificationRequired,
+  MissingSession,
+  teamApi as httpsApi,
+} from "./team-api";
 import { Brand } from "./Icons";
 import "./style.css";
 import "./stories.css";
@@ -21,9 +26,12 @@ type Session = {
   code?: string;
   error: string;
 };
+const google = !!document.querySelector('meta[name="qa-google"]');
 function Team() {
   const [channel, setChannel] = useState<ChannelStatus>("Connecting");
-  const [teamApi] = useState(() => teamConnection(setChannel));
+  const [teamApi] = useState(() =>
+    google ? httpsApi : teamConnection(setChannel),
+  );
   useEffect(
     () =>
       installTeamChannel(
@@ -31,10 +39,11 @@ function Team() {
           try {
             return await teamApi(action, body);
           } catch (e) {
-            if (e instanceof EmailVerificationRequired) {
+            if (!google && e instanceof EmailVerificationRequired) {
               setVerify(true);
               setError(e.message);
             }
+            if (e instanceof MissingSession) setSession(null);
             if (
               e instanceof Error &&
               /Join with a fresh invitation/.test(e.message)
@@ -67,7 +76,7 @@ function Team() {
         setVerify(false);
         setError("");
       } else {
-        setVerify(true);
+        setVerify(!google);
         setError(
           e instanceof EmailVerificationRequired
             ? e.message
@@ -80,7 +89,26 @@ function Team() {
     if (busy || verify) return;
     if (session === undefined) void checkAccess();
     const timer = session?.pending ? setTimeout(checkAccess, 1300) : undefined;
+    // Provider sessions are in memory. Reflect a service restart in open tabs too.
+    const poll =
+      google && session && !session.pending
+        ? setInterval(async () => {
+            const n = last.current;
+            try {
+              const update = await teamApi("session");
+              if (
+                n === last.current &&
+                JSON.stringify(update) !== JSON.stringify(session)
+              )
+                setSession(update);
+            } catch (e) {
+              if (n === last.current && e instanceof MissingSession)
+                setSession(null);
+            }
+          }, 10000)
+        : undefined;
     return () => {
+      clearInterval(poll);
       clearTimeout(timer);
       last.current++;
     };
@@ -93,7 +121,8 @@ function Team() {
       const data = await teamApi(path, body);
       setSession(path === "logout" ? null : data);
     } catch (e: any) {
-      setVerify(e instanceof EmailVerificationRequired);
+      setVerify(!google && e instanceof EmailVerificationRequired);
+      if (e instanceof MissingSession) setSession(null);
       setError(
         e instanceof TypeError
           ? "Connection interrupted. Check the tunnel and try again."
@@ -103,15 +132,36 @@ function Team() {
       setBusy(false);
     }
   }
+  if (google && session === null) return <TeamGoogleLogin />;
+  if (google && !session)
+    return (
+      <main className="teamPage">
+        <Brand />
+        {error ? (
+          <>
+            <p role="alert">Could not check your session.</p>
+            <button onClick={checkAccess}>Try again</button>
+          </>
+        ) : (
+          <p role="status">Checking your session…</p>
+        )}
+      </main>
+    );
   const panel = (
     <div className="teamPage">
       <div className="teamBar">
         {!session?.workspace && <Brand />}
-        <small aria-label="Workspace connection">{channel}</small>
+        <small aria-label="Workspace connection">
+          {google ? "Google Workspace" : channel}
+        </small>
         {session && <span>{session.email}</span>}
       </div>
       <div className="teamPanel">
-        <small>TEAM ACCESS · TEMPORARY SESSION</small>
+        <small>
+          {google
+            ? "TEAM ACCESS · GOOGLE WORKSPACE"
+            : "TEAM ACCESS · TEMPORARY SESSION"}
+        </small>
         {session?.workspace ? (
           <h2>Personal accounts</h2>
         ) : (
@@ -164,7 +214,7 @@ function Team() {
           <>
             <p>
               Choose your own account. Only connect on a trusted host. The Mac
-              holds temporary login data until disconnect, sign-out or tunnel
+              holds temporary login data until disconnect, sign-out or service
               shutdown.
             </p>
             <div className="teamChoices">

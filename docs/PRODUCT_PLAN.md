@@ -8,7 +8,7 @@ This document records the agreed direction. [Architecture](ARCHITECTURE.md) dist
 
 - Initial team: 2–3 testers, including a QA lead.
 - Initial platform: a web UI served by the owner's Mac. Testers should not need to install a separate client on their own machines.
-- Current release: a local owner workspace and an optional [temporary team chat pilot](TEAM_ACCESS.md). The owner API binds to loopback. Shared project access with Google login remains pending.
+- Current release: a local owner workspace and optional [Google Workspace or temporary team access](TEAM_ACCESS.md). The owner API binds to loopback. Public hosting and live OAuth validation remain pending.
 - Target: a hybrid deployment with a shared control plane and local execution workers for browsers, mobile devices, Unity builds and AltTester.
 - Product coverage: Web and Mobile/Unity. Web browser execution is implemented first; JM3 Mobile/Unity build preparation and device checks are implemented in 0.6; native suite orchestration remains planned.
 

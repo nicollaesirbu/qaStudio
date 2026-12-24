@@ -76,6 +76,11 @@ export async function saveMember(email: string, changes?: Grants) {
           "INSERT INTO memberships(user_id,project,role) VALUES($1,$2,$3)",
           [id, p, grants[p].role === "lead" ? "lead" : "tester"],
         );
+    if (
+      changes &&
+      teamProjects.every((project) => grants[project].role === "none")
+    )
+      await c.query("DELETE FROM team_google_sessions WHERE user_id=$1", [id]);
     if (changes)
       await c.query(
         "INSERT INTO audit(user_id,action,subject) VALUES('owner','team.permissions',$1)",

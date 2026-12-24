@@ -59,6 +59,7 @@ LOCAL_ACCESS_TOKEN=${token}
 OWNER_EMAIL=${process.env.OWNER_EMAIL || "owner@example.test"}
 FLOW_OWNER_UID=${process.env.FLOW_OWNER_UID || ""}
 GOOGLE_CLIENT_ID=
+TEAM_ORIGIN=
 `,
   { mode: 0o600 },
 );

@@ -52,9 +52,9 @@ export class TeamWorkspace {
     private tester: Tester,
     private flowRequest = fetch,
   ) {}
-  async open() {
+  async open(approvedId?: string) {
     const email = this.tester.email;
-    const { id } = await saveMember(email);
+    const id = approvedId ?? (await saveMember(email)).id;
     if (!isMember(id)) throw denied();
     this.actor = { id, email, name: email.split("@")[0] };
     this.stop = await listenPersonal(id, async (message, signal) => {

@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
+import { googleSessions, type GoogleTeam } from "./team-google";
 import { TeamWorkspace } from "./team-workspace";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { registerTeamChannel } from "./team-channel";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -158,6 +160,7 @@ export async function portal(
   factory = personalProvider,
   workspaceApp?: FastifyInstance,
   flowRequest = fetch,
+  google?: GoogleTeam,
 ) {
   const app = Fastify({
     logger: false,
@@ -175,10 +178,12 @@ export async function portal(
       active: Array.from(sessions.values()).some((t) => t.email === email),
     }));
   await app.register(cookie);
+  let googleKey: ((req: FastifyRequest) => string | undefined) | undefined;
   await app.register(rateLimit, {
     max: 420,
     timeWindow: "1 minute",
     keyGenerator: (req) => {
+      if (googleKey) return googleKey(req) ?? req.ip;
       const token = req.cookies[cookieName];
       return token && sessions.has(token) ? token : req.ip;
     },
@@ -194,22 +199,30 @@ export async function portal(
     sameSite: "strict",
     maxAge: 28800,
   } as const;
-  registerTeamChannel(
-    app,
-    origin,
-    cookieName,
-    (token) => validPending(token) || sessions.has(token),
-  );
+  if (google && (!workspaceApp || emails.length || origin() !== google.origin))
+    throw Error("Invalid Google team portal");
+  if (!google)
+    registerTeamChannel(
+      app,
+      origin,
+      cookieName,
+      (token) => validPending(token) || sessions.has(token),
+    );
   app.addHook("onRequest", async (req, reply) => {
     const site = origin();
     reply
       .header("Cache-Control", "no-store")
-      .header("Referrer-Policy", "no-referrer")
+      .header(
+        "Referrer-Policy",
+        google ? "strict-origin-when-cross-origin" : "no-referrer",
+      )
       .header("X-Content-Type-Options", "nosniff")
       .header(
         "Content-Security-Policy",
         "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; connect-src 'self' " +
-          site.replace(/^https:/, "wss:"),
+          (google
+            ? "https://accounts.google.com/gsi/; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style"
+            : site.replace(/^https:/, "wss:")),
       );
     if (
       !site ||
@@ -234,78 +247,123 @@ export async function portal(
     prefix: "/assets/",
     index: false,
   });
-  // The first protected page issues a private browser identifier. Until the
-  // invitation is redeemed it holds no permissions. Never adopt an unknown ID.
-  app.get("/", (req, reply) => {
-    for (const token of pending.keys())
-      if (!validPending(token)) pending.delete(token);
-    const current = req.cookies[cookieName] || "";
-    if (!sessions.has(current) && !validPending(current)) {
-      if (pending.size >= 200)
-        return reply
-          .code(429)
-          .send({ error: "Too many open invitation pages." });
-      const token = randomBytes(32).toString("hex");
-      pending.set(token, Date.now() + 15 * 60_000);
-      reply.setCookie(cookieName, token, cookieOptions);
-    }
-    return reply.sendFile("team.html", resolve("dist"));
-  });
-  app.post(
-    "/api/join",
-    { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
-    async (req, reply) => {
-      const { email, code } = z
-        .object({
-          email: z.email().toLowerCase(),
-          code: z.string().trim().min(1),
-        })
-        .parse(req.body);
-      if (
-        joining.has(req.cookies[cookieName] || "") ||
-        invitations.get(email) !== code ||
-        sessions.has(req.cookies[cookieName] || "")
-      )
-        return reply.code(401).send({ error: "Invalid or used invitation." });
-      invitations.delete(email);
+  const googleAuth = google
+    ? googleSessions(app, google, (email) => {
+        const tester = new Tester(email, factory);
+        tester.workspace = new TeamWorkspace(
+          workspaceApp!,
+          tester,
+          flowRequest,
+        );
+        return tester;
+      })
+    : undefined;
+
+  if (googleAuth) {
+    googleKey = googleAuth.rateKey;
+    app.get("/", async (_req, reply) => {
+      const html = await readFile(resolve("dist/team.html"), "utf8");
+      return reply
+        .type("text/html")
+        .send(
+          html.replace(
+            "<head>",
+            '<head><meta name="qa-google" content="enabled">',
+          ),
+        );
+    });
+  } else {
+    // The first protected page issues a private browser identifier. Until the
+    // invitation is redeemed it holds no permissions. Never adopt an unknown ID.
+    app.get("/", (req, reply) => {
+      for (const token of pending.keys())
+        if (!validPending(token)) pending.delete(token);
       const current = req.cookies[cookieName] || "";
-      const token = validPending(current)
-        ? current
-        : randomBytes(32).toString("hex");
-      pending.delete(token);
-      const tester = new Tester(email, factory);
-      if (workspaceApp) {
-        joining.add(token);
-        tester.workspace = new TeamWorkspace(workspaceApp, tester, flowRequest);
-        try {
-          await tester.workspace.open();
-          if (!origin()) throw Error();
-        } catch {
-          await tester.close();
-          invitations.set(email, code);
-          throw Error();
-        } finally {
-          joining.delete(token);
-        }
+      if (!sessions.has(current) && !validPending(current)) {
+        if (pending.size >= 200)
+          return reply
+            .code(429)
+            .send({ error: "Too many open invitation pages." });
+        const token = randomBytes(32).toString("hex");
+        pending.set(token, Date.now() + 15 * 60_000);
+        reply.setCookie(cookieName, token, cookieOptions);
       }
-      sessions.set(token, tester);
-      reply.setCookie(cookieName, token, cookieOptions);
-      return tester.view();
-    },
-  );
+      return reply.sendFile("team.html", resolve("dist"));
+    });
+    app.post(
+      "/api/join",
+      { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
+      async (req, reply) => {
+        const { email, code } = z
+          .object({
+            email: z.email().toLowerCase(),
+            code: z.string().trim().min(1),
+          })
+          .parse(req.body);
+        if (
+          joining.has(req.cookies[cookieName] || "") ||
+          invitations.get(email) !== code ||
+          sessions.has(req.cookies[cookieName] || "")
+        )
+          return reply.code(401).send({ error: "Invalid or used invitation." });
+        invitations.delete(email);
+        const current = req.cookies[cookieName] || "";
+        const token = validPending(current)
+          ? current
+          : randomBytes(32).toString("hex");
+        pending.delete(token);
+        const tester = new Tester(email, factory);
+        if (workspaceApp) {
+          joining.add(token);
+          tester.workspace = new TeamWorkspace(
+            workspaceApp,
+            tester,
+            flowRequest,
+          );
+          try {
+            await tester.workspace.open();
+            if (!origin()) throw Error();
+          } catch {
+            await tester.close();
+            invitations.set(email, code);
+            throw Error();
+          } finally {
+            joining.delete(token);
+          }
+        }
+        sessions.set(token, tester);
+        reply.setCookie(cookieName, token, cookieOptions);
+        return tester.view();
+      },
+    );
+  }
   app.register(async (api) => {
-    const get = (req: { cookies: Record<string, string | undefined> }) =>
-      sessions.get(req.cookies[cookieName] || "")!;
+    const authenticated = new WeakMap<FastifyRequest, Tester>();
+    const get = (req: FastifyRequest) => authenticated.get(req)!;
     api.addHook("onRequest", async (req, reply) => {
-      if (!get(req))
-        return reply.code(401).send({ error: "Join with a fresh invitation." });
+      const tester = googleAuth
+        ? await googleAuth.get(req)
+        : sessions.get(req.cookies[cookieName] || "");
+      if (!tester)
+        return reply
+          .code(401)
+          .send({
+            error: googleAuth
+              ? "Sign in with Google."
+              : "Join with a fresh invitation.",
+          });
+      authenticated.set(req, tester);
     });
     api.get("/api/session", async (req) => get(req).view());
     api.post("/api/logout", async (req, reply) => {
-      const tester = get(req);
-      sessions.delete(req.cookies[cookieName]!);
-      reply.clearCookie(cookieName, { path: "/", secure: true });
-      await tester.close();
+      if (googleAuth) {
+        const name = await googleAuth.logout(req);
+        reply.clearCookie(name, { path: "/", secure: true });
+      } else {
+        sessions.delete(req.cookies[cookieName]!);
+        reply.clearCookie(cookieName, { path: "/", secure: true });
+        await get(req).close();
+      }
       return { ok: true };
     });
     api.post("/api/workspace", async (req, reply) => {

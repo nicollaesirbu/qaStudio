@@ -236,8 +236,9 @@ export function App({ team }: { team?: Team }) {
           <small>QA STUDIO / LOCAL PILOT</small>
           <h2>Welcome back</h2>
           <p>
-            Use the local access key on this Mac while Google sign-in is being
-            configured.
+            {config?.teamOrigin
+              ? "Use your local owner key on this Mac."
+              : "Use the local access key on this Mac while Google sign-in is being configured."}
           </p>
           <form
             onSubmit={(e) => {
@@ -262,11 +263,15 @@ export function App({ team }: { team?: Team }) {
             <button disabled={busy || !token}>Open workspace</button>
           </form>
           <div id="google-login" />
-          {!config?.googleClientId && (
-            <div className="notice">
-              Google sign-in requires a dedicated OAuth Web Client ID. Team
-              access is not active yet.
-            </div>
+          {config?.teamOrigin ? (
+            <a href={config.teamOrigin}>Sign in with Google as a team member</a>
+          ) : (
+            !config?.googleClientId && (
+              <div className="notice">
+                Google sign-in requires a dedicated OAuth Web Client ID. Team
+                access is not active yet.
+              </div>
+            )
           )}
           {error && (
             <p role="alert" className="error">

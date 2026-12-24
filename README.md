@@ -16,7 +16,7 @@ The release number appears above **QA Studio** in the navigation and in the work
 - [Native AI failure analysis](docs/NATIVE_FAILURE_ANALYSIS.md)
 - [Local setup, configuration and operations](docs/LOCAL_DEVELOPMENT.md)
 
-QA Studio uses the same workspace for the owner and [invited testers](docs/TEAM_ACCESS.md). The local owner manages roles and permissions per project in **Settings → Team access**. The email-protected Cloudflare Quick Tunnel is off by default. Each tester connects their own Codex or Claude API account and their own Flow token.
+QA Studio uses the same workspace for the owner and [invited testers](docs/TEAM_ACCESS.md). The local owner manages roles and permissions per project in **Settings → Team access**. Google Workspace access for approved @avantajprim.com members uses a dedicated team origin. An optional temporary invitation pilot is available when this origin is unset. Each tester connects their own Codex or Claude API account and their own Flow token.
 
 ## Run on this Mac
 
@@ -51,18 +51,9 @@ Choose a project and use **Add story** to import an issue from Flow. Each row sh
 - Structured local case drafts, functional fingerprints and optimistic revision updates.
 - Domain rules for verdict aggregation and automation eligibility.
 
-## Configure Google
+## Configure Google Workspace for the team
 
-1. Create a dedicated Web OAuth client in a team-controlled Google Cloud project.
-2. Register the exact JavaScript origin http://127.0.0.1:4310 for this local build.
-3. Configure the consent screen and permitted test users.
-4. Set the public Client ID as GOOGLE_CLIENT_ID in `.env`. The Google Identity Services button does not require a client secret.
-5. Invite each account using `npx tsx scripts/invite.ts colleague@example.com FL tester` or the explicit project/role required.
-6. Restart the API and verify sign-in. The server binds the verified Google subject to the invitation.
-
-Google identifies the user. Flow and AI require separately authorized connections. Team access also requires an approved HTTPS deployment. The current server binds only to loopback.
-
-Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+Follow [Team access](docs/TEAM_ACCESS.md#google-workspace) to register a dedicated Web client, set the approved HTTPS origin and grant project access in Settings. The team listener uses loopback port 4311. Always keep the owner API on port 4310 private. Enabling Google sign-in does not publish an internet address. Flow and AI each require a separate personal connection.
 
 ## Remaining integrations
 
@@ -74,7 +65,7 @@ Reference https://developers.google.com/identity/gsi/web/guides/verify-google-id
 | Test Automation       | Passed-evidence compiler, validation and separate branches | Native repository adapters and maintenance policies                |
 | Regression Runner     | Managed web and prepared native runs, evidence and reruns  | Approved Flow reporting and broader native adapters                |
 | Approvals and reports | Schema prepared                                            | Version-bound approval service, Flow publication and readback      |
-| Team deployment       | Shared UI and personal workspaces via temporary tunnel | Managed HTTPS and durable identity service         |
+| Team deployment       | Google Workspace login and personal project access | Approved HTTPS hosting and live OAuth verification         |
 | RAG at scale          | Small catalog implementation                               | Incremental sync and the retrieval benchmark at thousands of cases |
 | Operations            | Local launcher                                             | Resource leases, recovery, backups, retention and launchd          |
 
