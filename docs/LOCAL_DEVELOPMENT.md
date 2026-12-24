@@ -96,6 +96,15 @@ Tests include real browser checks and database-backed API tests. Configure a ded
 
 The recorded 0.3 verification had 26 passing automated tests plus a complete UI check with real Codex planning, three Passed steps, authorized evidence downloads and persisted results after reload. That UI check used a synthetic local form, not a live product regression. External identity-provider login and mobile/Unity execution remain unverified.
 
+## Publication after validation
+
+After every QA Studio implementation, automatically commit the scoped changes
+and push to `origin/main` once all unit and E2E tests pass on the final code.
+The user has granted standing authorization, so a separate confirmation is
+unnecessary. Follow the [automatic commit and push requirements](../AGENTS.md#automatic-commit-and-push),
+verify the remote commit and include its link and validation results in the
+completion report.
+
 ## Troubleshooting
 
 | Symptom                     | Check                                                                                                                                     |

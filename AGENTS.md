@@ -46,3 +46,29 @@ Document how to rerun the tests and report the commands, scenarios and results
 separately for unit and E2E coverage. If required coverage is missing or a
 required test fails, is skipped or is blocked, report the gap and leave
 verification incomplete until both levels pass.
+
+## Automatic commit and push
+
+The user authorizes automatic commit and push to `origin/main` after each
+QA Studio implementation when all unit and E2E tests pass on the final code.
+Complete publication in the same task without asking for another confirmation.
+Work on `main` without a pull request unless the user changes the delivery target.
+
+1. Complete the version increment and required checks. Run the full unit and
+   E2E suites on the final implementation. Require successful commands and a
+   passing result for every discovered test. Failed, skipped, blocked,
+   interrupted or unexecuted tests leave automatic publication pending.
+2. Fetch `origin/main` and verify the local branch is `main`. If the remote has
+   advanced, integrate its changes while preserving unrelated work and rerun
+   validation on the resulting code before publication. Use a normal push.
+3. Review the diff and stage only this implementation's code, tests,
+   documentation and version files. Exclude credentials, local state and
+   unrelated edits. Commit with a descriptive message and run
+   `git push origin main`.
+4. Verify that the remote `main` points to the published commit. Report its SHA,
+   link, application version and unit/E2E results. If a network result is
+   uncertain, inspect remote state before retrying. If publication remains
+   blocked, report the exact remaining step.
+
+When resuming, check whether the implementation has already been committed
+or pushed and complete only the remaining steps.
