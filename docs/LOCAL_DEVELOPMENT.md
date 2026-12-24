@@ -96,6 +96,31 @@ Tests include real browser checks and database-backed API tests. Configure a ded
 
 The recorded 0.3 verification had 26 passing automated tests plus a complete UI check with real Codex planning, three Passed steps, authorized evidence downloads and persisted results after reload. That UI check used a synthetic local form, not a live product regression. External identity-provider login and mobile/Unity execution remain unverified.
 
+## AI Configuration E2E coverage
+
+`tests/e2e/ai-configuration.test.ts` covers each of the five agents independently.
+It selects a model and reasoning effort through Settings, saves, refreshes the
+browser, reopens Settings and checks both selections and the unchanged values
+of other agents. Each agent case also saves a second combination and checks
+that it replaces the first after another refresh.
+
+Additional cases save all agent overrides together, return to global defaults,
+and verify that an unsupported reasoning selection preserves the last saved
+configuration and can be corrected through the UI.
+
+Run `npm run build` followed by
+`npx tsx --test tests/e2e/ai-configuration.test.ts` for this coverage, or use
+`npm run test:e2e` for all browser scenarios. The new cases create a fresh
+PostgreSQL database and local API process per test, so the configured database
+connection needs permission to create and drop databases. Each case closes its
+browser and API process and drops only its own database, verifying its absence.
+
+The Codex executable is a deterministic catalog fixture with synthetic model
+names. The browser, authentication, API validation and PostgreSQL persistence
+use the actual application. These tests cover settings persistence without
+making requests to the connected AI provider. Passed screenshots are kept under
+the ignored `.local/e2e/ai-configuration/` directory.
+
 ## Publication after validation
 
 After every QA Studio implementation, automatically commit the scoped changes
