@@ -1,3 +1,4 @@
+import { registerTeamChannel } from "./team-channel";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
@@ -179,16 +180,33 @@ export async function portal(
       return token && sessions.has(token) ? token : req.ip;
     },
   });
+  const pending = new Map<string, number>();
+  const validPending = (token: string) =>
+    (pending.get(token) ?? 0) > Date.now();
+  const cookieOptions = {
+    httpOnly: true,
+    secure: true,
+    path: "/",
+    sameSite: "strict",
+    maxAge: 28800,
+  } as const;
+  registerTeamChannel(
+    app,
+    origin,
+    cookieName,
+    (token) => validPending(token) || sessions.has(token),
+  );
   app.addHook("onRequest", async (req, reply) => {
+    const site = origin();
     reply
       .header("Cache-Control", "no-store")
       .header("Referrer-Policy", "no-referrer")
       .header("X-Content-Type-Options", "nosniff")
       .header(
         "Content-Security-Policy",
-        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; connect-src 'self' " +
+          site.replace(/^https:/, "wss:"),
       );
-    const site = origin();
     if (
       !site ||
       req.headers.host !== new URL(site).host ||
@@ -212,7 +230,23 @@ export async function portal(
     prefix: "/assets/",
     index: false,
   });
-  app.get("/", (_req, reply) => reply.sendFile("team.html", resolve("dist")));
+  // The first protected page issues a private browser identifier. Until the
+  // invitation is redeemed it holds no permissions. Never adopt an unknown ID.
+  app.get("/", (req, reply) => {
+    for (const token of pending.keys())
+      if (!validPending(token)) pending.delete(token);
+    const current = req.cookies[cookieName] || "";
+    if (!sessions.has(current) && !validPending(current)) {
+      if (pending.size >= 200)
+        return reply
+          .code(429)
+          .send({ error: "Too many open invitation pages." });
+      const token = randomBytes(32).toString("hex");
+      pending.set(token, Date.now() + 15 * 60_000);
+      reply.setCookie(cookieName, token, cookieOptions);
+    }
+    return reply.sendFile("team.html", resolve("dist"));
+  });
   app.post(
     "/api/join",
     { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
@@ -229,16 +263,14 @@ export async function portal(
       )
         return reply.code(401).send({ error: "Invalid or used invitation." });
       invitations.delete(email);
-      const token = randomBytes(32).toString("hex");
+      const current = req.cookies[cookieName] || "";
+      const token = validPending(current)
+        ? current
+        : randomBytes(32).toString("hex");
+      pending.delete(token);
       const tester = new Tester(email, factory);
       sessions.set(token, tester);
-      reply.setCookie(cookieName, token, {
-        httpOnly: true,
-        secure: true,
-        path: "/",
-        sameSite: "strict",
-        maxAge: 28800,
-      });
+      reply.setCookie(cookieName, token, cookieOptions);
       return tester.view();
     },
   );
@@ -284,6 +316,7 @@ export async function portal(
   app.addHook("onClose", async () => {
     const all = [...sessions.values()];
     sessions.clear();
+    pending.clear();
     invitations.clear();
     await Promise.all(all.map((t) => t.disconnect()));
   });

@@ -10,6 +10,11 @@ import { db, query } from "../../server/db";
 const site = "https://fixture-team.trycloudflare.com";
 // Replace the external Cloudflare edge only. Use the real loopback portal and browser cookie jar.
 async function forward(page: Page, local: string) {
+  // Exercise the protected HTTP fallback with WebSockets unavailable.
+  await page.routeWebSocket(
+    "wss://fixture-team.trycloudflare.com/api/team-channel",
+    (socket) => socket.close(),
+  );
   await page.route(site + "/**", async (route) => {
     const req = route.request();
     const headers = await req.allHeaders();

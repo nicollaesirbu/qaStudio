@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { names } from "./workspace";
-import { teamApi, EmailVerificationRequired, MissingSession } from "./team-api";
+import { teamConnection, type ChannelStatus } from "./team-channel";
+import { EmailVerificationRequired, MissingSession } from "./team-api";
 import { Brand } from "./Icons";
 import "./style.css";
 import "./stories.css";
@@ -19,6 +20,8 @@ type Session = {
   conversations: Partial<Record<Role, { role: string; body: string }[]>>;
 };
 function Team() {
+  const [channel, setChannel] = useState<ChannelStatus>("Connecting");
+  const [teamApi] = useState(() => teamConnection(setChannel));
   const [session, setSession] = useState<Session | null>();
   const [verify, setVerify] = useState(false);
   const [error, setError] = useState("");
@@ -88,6 +91,7 @@ function Team() {
     <main className="teamPage">
       <div className="teamBar">
         <Brand />
+        <small aria-label="Workspace connection">{channel}</small>
         {session && (
           <>
             <span>{session.email}</span>
