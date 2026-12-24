@@ -78,6 +78,8 @@ A blocked chat request is a connection status, not an AI answer. Browser executi
 
 ## Verification
 
+Every QA Studio implementation requires automated unit tests and automated E2E tests that verify the affected workflow from the user's perspective. Follow the [testing requirements](AGENTS.md) and report both results separately.
+
 Run `npm test`, `npm run build` and `npm audit --omit=dev`. Tests create namespaced temporary local users/data and clean up only those records. Use a dedicated database in CI.
 
 Coverage includes authentication, origin enforcement, roles, cross-user isolation, concurrent duplicate requests, access revocation and revision conflicts. Browser verification uses real local services and read-only Flow access.

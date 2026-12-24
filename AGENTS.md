@@ -1,0 +1,31 @@
+# QA Studio testing requirements
+
+Every QA Studio implementation requires both automated unit tests and automated
+end-to-end (E2E) tests. This includes features, bug fixes, UI and backend
+changes, and refactors. Keep the tests in this repository alongside the change.
+Extend existing coverage where needed. For unchanged behavior, identify and
+rerun the tests that already cover it.
+
+- **Unit tests** exercise the affected logic in isolation. Assert the expected
+  behavior for the main case and relevant boundaries, validation or errors.
+- **E2E tests** exercise QA Studio from the user's perspective. Use a real
+  browser, perform the relevant actions through the UI and assert the visible
+  outcome. For backend changes, follow the affected workflow through to the
+  result the user sees. Check persistence after reopening or reloading when
+  applicable. Cover relevant error and recovery paths.
+
+For example, when changing AI Configuration, unit-test how an agent inherits
+or overrides the global model. In the E2E test, open Settings, change one
+agent's model, save, reload and verify that agent's selection and the
+unchanged selection of another agent.
+
+Use isolated test data and clean it up. API setup and controlled external
+dependencies are allowed. Keep the behavior under test in the real QA Studio
+flow. Manual checks, API assertions alone, temporary local scripts and tests
+generated for other products cannot satisfy the automated E2E requirement.
+
+Run both levels on the final code before marking the implementation complete.
+Document how to rerun the tests and report the commands, scenarios and results
+separately for unit and E2E coverage. If required coverage is missing or a
+required test fails, is skipped or is blocked, report the gap and leave
+verification incomplete until both levels pass.
